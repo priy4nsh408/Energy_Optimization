@@ -27,6 +27,7 @@
   const KIND_ICON = {alert: "bell", investigation: "tools", report: "file-earmark-text", plan: "clipboard-check",
                      verdict: "shield-check", execution: "play-circle", measure: "rulers", performance: "graph-up-arrow"};
   let incidents = [], selected = null, timer = null, speed = 1, cursor = 0, steps = [], playing = false;
+  let run = 0;           // replay generation: a replay stops drawing as soon as a newer one (or stop) begins
 
   // -- geometry ---------------------------------------------------------------------
   const halfW = (n) => n.w * W / 2;
@@ -138,9 +139,9 @@
       `${escapeHtml(m.title || "")}${m.text ? ` — ${escapeHtml(String(m.text).slice(0, 220))}${String(m.text).length > 220 ? "…" : ""}` : ""}`;
   }
 
-  async function playStep(index, animate = true) {
+  async function playStep(index, animate = true, token = run) {
     const m = steps[index];
-    if (!m) return;
+    if (!m || token !== run) return;
     const from = document.getElementById(`tnode-${m.agent}`), to = document.getElementById(`tnode-${m.to}`);
     document.querySelectorAll(".tnode.active").forEach((n) => n.classList.remove("active"));
     document.querySelectorAll(".team-edges .edge.active").forEach((e) => { e.classList.remove("active"); e.classList.add("used"); });
@@ -151,6 +152,7 @@
       path.classList.add("active");
       if (animate) await animatePacket(path, (NODES[m.agent] || {}).color || "#2563eb", index + 1, 1300 / speed);
     }
+    if (token !== run) return;                       // a newer replay started while this packet was moving
     if (from) { from.classList.remove("thinking"); from.classList.add("done"); }
     if (to) to.classList.add("active", "done");
     appendMessage(m, index);
@@ -159,17 +161,21 @@
   async function play() {
     if (!selected) return;
     stop();
+    const token = run;
     playing = true;
     resetDiagram();
     document.getElementById("team-transcript").innerHTML = "";
-    for (cursor = 0; cursor < steps.length && playing; cursor += 1) {
-      await playStep(cursor);
-      if (playing) await new Promise((r) => { timer = setTimeout(r, 650 / speed); });
+    // A local index: an older replay finishing its animation must not move this replay's position.
+    for (let i = 0; i < steps.length && token === run; i += 1) {
+      cursor = i;
+      await playStep(i, true, token);
+      if (token === run) await new Promise((r) => { timer = setTimeout(r, 650 / speed); });
     }
-    playing = false;
+    if (token === run) cursor = steps.length;
+    if (token === run) playing = false;
   }
 
-  function stop() { playing = false; clearTimeout(timer); }
+  function stop() { run += 1; playing = false; clearTimeout(timer); }
 
   function stepOnce() {
     if (!selected) return;
