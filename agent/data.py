@@ -171,6 +171,13 @@ class PostgresDataSource:
             row["detected_at"] = row["detected_at"].isoformat()
         return rows
 
+    def optimizer_commands(self, zone_id: str, start: datetime, end: datetime) -> list[datetime]:
+        """Times (simulated) of optimizer commands for the zone with ``start < time <= end``."""
+        with self.db.transaction() as conn:
+            rows = conn.execute("SELECT created_at FROM optimization_actions WHERE source = 'optimizer' "
+                                "AND zone_id = %s AND created_at > %s AND created_at <= %s", (zone_id, start, end))
+            return [r[0] for r in rows]
+
     def weather(self) -> dict[str, Any] | None:
         with self.db.transaction() as conn:
             row = conn.execute(

@@ -19,6 +19,16 @@ def decisions():
     return jsonify(rows=data().decisions(request.args.get("limit", 30)))
 
 
+@bp.get("/team")
+@json_endpoint
+def team():
+    """Incidents handled by the Detector, Planner and Executor agents, with their messages and outcomes."""
+    config = current_app.extensions["app_config"].AGENT
+    return jsonify(**data().team(request.args.get("limit", 20)), provider=config.resolved_provider,
+                   model=config.ollama_model if config.resolved_provider == "ollama" else None,
+                   architecture="team" if config.uses_team else "single")
+
+
 @bp.get("/actions")
 @json_endpoint
 def actions():

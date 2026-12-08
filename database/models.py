@@ -192,3 +192,4 @@ class AgentDecisionRecord:
     actions: list[dict[str, Any]] = field(default_factory=list)
     outcome: str = ""
     errors: list[str] = field(default_factory=list)
+    team_log: list[dict[str, Any]] = field(default_factory=list)   # messages between the team's agents

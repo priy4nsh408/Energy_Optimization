@@ -158,9 +158,18 @@ def _consistency(config) -> list[Check]:
                                                   or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
         checks.append(Check("agent LLM", WARN, "AGENT_LLM_PROVIDER=anthropic but no ANTHROPIC_API_KEY: every "
                             "incident will fall back to the offline policy", "set ANTHROPIC_API_KEY or use auto"))
+    elif provider == "ollama":
+        from agent.slm import OllamaSLM
+        from config import SLMSettings
+
+        ok, detail = OllamaSLM(SLMSettings(provider="ollama", base_url=agent.ollama_url,
+                                           model=agent.ollama_model)).available()
+        checks.append(Check("agent team (Detector, Planner, Executor)", OK if ok else WARN,
+                            detail if ok else f"{detail}: the agents will use their rule-based roles",
+                            "" if ok else f"install Ollama (https://ollama.com), then: ollama pull {agent.ollama_model}"))
     else:
         checks.append(Check("agent LLM", OK, f"{provider}" + (f" ({agent.llm_model})" if provider == "anthropic"
-                                                               else " (rule-based playbook, no LLM)")))
+                                                               else " (agent team, rule-based roles, no model)")))
     checks.append(Check("operator approval", OK, "manual: agent actions wait for an operator on the AI Agent page "
                         f"(expire after {agent.approval_timeout_s:.0f} s)" if agent.approval_mode == "manual"
                         else "auto: actions that pass the safety validator run at once"))
@@ -168,13 +177,14 @@ def _consistency(config) -> list[Check]:
 
 
 def _slm(config) -> list[Check]:
-    """The small language model is optional: without it explanations and chat use built-in templates."""
+    """The chat model is optional: without it the chat and explanations use built-in answers."""
     if not config.SLM.enabled:
-        return [Check("small language model", OK, "off (built-in templates for explanations and chat)")]
+        return [Check("chat language model", OK, "off (built-in answers for chat and explanations)")]
     from agent.slm import create_slm
 
     ok, detail = create_slm(config.SLM).available()
-    return [Check("small language model", OK if ok else WARN, detail,
+    return [Check("chat language model", OK if ok else WARN,
+                  detail if ok else f"{detail}: the chat uses its built-in answers",
                   "" if ok else f"install Ollama, then: ollama pull {config.SLM.model} (or set SLM_PROVIDER=off)")]
 
 

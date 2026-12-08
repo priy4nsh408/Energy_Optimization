@@ -446,10 +446,10 @@ class TestAnthropicLLM:
             llm.next_turn("s", [{"role": "user", "content": "hi"}], [])
 
     def test_provider_selection(self, monkeypatch):
-        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-        assert AgentSettings(llm_provider="auto").resolved_provider == "offline"
+        # auto = the local Ollama team; Claude only when asked for explicitly, even if a key is set.
         monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-        assert AgentSettings(llm_provider="auto").resolved_provider == "anthropic"
+        assert AgentSettings(llm_provider="auto").resolved_provider == "ollama"
+        assert AgentSettings(llm_provider="anthropic").resolved_provider == "anthropic"
         assert AgentSettings(llm_provider="offline").resolved_provider == "offline"
 
 

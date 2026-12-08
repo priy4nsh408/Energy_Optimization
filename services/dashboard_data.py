@@ -257,6 +257,54 @@ class DashboardData:
             FROM agent_decisions d LEFT JOIN security_alerts a ON a.alert_id = d.alert_id
             ORDER BY d.finished_at DESC LIMIT %s""", (_limit(limit, 30),))
 
+    def team(self, limit: Any = 20) -> dict[str, Any]:
+        """Incidents handled by the three-agent team: their messages, actions and measured outcome, plus
+        per-agent statistics over the last 200 team incidents."""
+        rows = self._rows("""
+            SELECT d.decision_id, d.alert_id, d.zone_id, d.started_at, d.finished_at, d.llm_provider, d.llm_model,
+                   d.likely_cause, d.confidence, d.outcome, d.actions, d.errors, d.team_log,
+                   a.severity, a.details->>'classification' AS classification,
+                   o.status AS outcome_status, o.summary AS outcome_summary, o.summarized_by, o.improvement,
+                   o.before AS kpis_before, o.after AS kpis_after, o.executed_at, o.due_at, o.expected
+            FROM agent_decisions d
+            LEFT JOIN security_alerts a ON a.alert_id = d.alert_id
+            LEFT JOIN agent_outcomes o ON o.decision_id = d.decision_id
+            WHERE jsonb_array_length(d.team_log) > 0
+            ORDER BY d.finished_at DESC LIMIT 200""")
+        stats: dict[str, Any] = {"incidents": len(rows), "confirmed": 0, "actions_executed": 0,
+                                 "outcomes": {"pending": 0, "evaluated": 0}, "verdicts": {}, "agents": {}}
+        for row in rows:
+            report = next((m for m in row["team_log"] if m.get("agent") == "detector" and m.get("kind") == "report"),
+                          {})
+            stats["confirmed"] += bool((report.get("data") or {}).get("issue_detected"))
+            stats["actions_executed"] += sum(a.get("status") in ("executed", "approved") for a in row["actions"])
+            if row["outcome_status"]:
+                stats["outcomes"][row["outcome_status"]] += 1
+                verdict = (row["improvement"] or {}).get("verdict")
+                if verdict:
+                    stats["verdicts"][verdict] = stats["verdicts"].get(verdict, 0) + 1
+            for message in row["team_log"]:
+                agent = stats["agents"].setdefault(message.get("agent", "?"), {
+                    "messages": 0, "model_answers": 0, "fallbacks": 0, "guardrails": 0, "total_ms": 0, "timed": 0})
+                agent["messages"] += 1
+                agent["model_answers"] += message.get("provider") == "ollama"
+                agent["fallbacks"] += bool(message.get("fallback"))
+                agent["guardrails"] += bool(message.get("guardrail"))
+                if message.get("duration_ms") is not None:
+                    agent["total_ms"] += message["duration_ms"]
+                    agent["timed"] += 1
+        for agent in stats["agents"].values():
+            agent["mean_ms"] = round(agent.pop("total_ms") / agent["timed"]) if agent["timed"] else None
+        incidents = []
+        for row in rows[:_limit(limit, 20)]:
+            outcome = {"status": row.pop("outcome_status"), "summary": row.pop("outcome_summary"),
+                       "summarized_by": row.pop("summarized_by"), "improvement": row.pop("improvement"),
+                       "before": row.pop("kpis_before"), "after": row.pop("kpis_after"),
+                       "executed_at": row.pop("executed_at"), "due_at": row.pop("due_at"),
+                       "expected": row.pop("expected")}
+            incidents.append({**row, "outcome_report": outcome if outcome["status"] else None})
+        return {"incidents": incidents, "stats": stats}
+
     def actions(self, limit: Any = 100, source: str | None = None) -> list[dict[str, Any]]:
         return self._rows("""
             SELECT action_id, zone_id, created_at, updated_at, source, action_type, parameters, status, reason,

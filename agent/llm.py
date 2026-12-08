@@ -332,6 +332,6 @@ class OfflinePolicy:
 def create_llm(settings: AgentSettings) -> LLMClient:
     if settings.resolved_provider == "anthropic":
         return AnthropicLLM(settings)
-    logger.warning("Agent running with the OFFLINE rule-based policy (no LLM); set AGENT_LLM_PROVIDER=anthropic "
-                   "and ANTHROPIC_API_KEY to use Claude")
+    logger.warning("Single-agent graph running with the OFFLINE rule-based policy (no LLM). The agent service "
+                   "uses the Detector/Planner/Executor team (agent.team) on Ollama for AGENT_LLM_PROVIDER=auto|ollama")
     return OfflinePolicy()

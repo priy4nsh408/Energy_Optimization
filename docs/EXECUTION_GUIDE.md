@@ -101,8 +101,8 @@ reading (the start window prints `continuing from ...`), so runs never overlap i
 
 ### Approving the agent's actions (manual mode)
 
-With `AGENT_APPROVAL_MODE=manual` in `.env` (the default for new installations), every action the
-AI agent wants to take waits for you:
+By default (`AGENT_APPROVAL_MODE=auto`) the agents act on their own after the safety check. With
+`AGENT_APPROVAL_MODE=manual` in `.env`, every action the AI agents want to take waits for you:
 
 1. The agent investigates an alert and proposes, for example, "quarantine the temperature sensor".
 2. The fixed **safety validator** checks it. Unsafe proposals are blocked here.
@@ -113,20 +113,35 @@ AI agent wants to take waits for you:
    carried out. **Decline**: nothing changes. No answer within `AGENT_APPROVAL_TIMEOUT_S` (300 s):
    the action expires and nothing changes.
 
-`AGENT_APPROVAL_MODE=auto` runs approved actions at once (the earlier behaviour).
+`AGENT_APPROVAL_MODE=auto` runs safety-approved actions at once.
 
-### Optional: a small language model (SLM) for explanations and chat
+### The AI agent team and the chat run on Mistral 7B (Ollama)
 
-Without a model, explanations and chat answers come from built-in templates filled with live data.
-For more natural wording, run a small model locally with [Ollama](https://ollama.com):
+The three agents (Detector, Planner, Executor) and the Ask AI chat use a model that runs on your
+own computer: no API key, no cost.
 
-```powershell
-ollama pull qwen2.5:1.5b
-```
+1. Install Ollama from <https://ollama.com/download> (it starts in the background).
+2. Download the model once (about 4 GB):
 
-Then set `SLM_PROVIDER=ollama` in `.env` and restart. The model only rephrases facts from the
-database: it never decides whether an action is safe (the validator does) or whether it runs (you
-do). If Ollama is not running, everything falls back to the templates; the start-up checks report it.
+   ```powershell
+   ollama pull mistral:7b
+   ```
+
+3. In `.env`, make sure these lines are set (they are the defaults in `.env.example`):
+
+   ```
+   AGENT_LLM_PROVIDER=auto
+   AGENT_OLLAMA_MODEL=mistral:7b
+   AGENT_APPROVAL_MODE=auto
+   SLM_PROVIDER=auto
+   SLM_MODEL=mistral:7b
+   ```
+
+4. Restart the system. The start-up checks show `agent team ... mistral:7b served by Ollama`.
+
+Open the **Agent Team** page and launch an attack on the Security page (after about a simulated
+day of warm-up): the page replays how the agents handled it. If Ollama is not running, the agents
+use their rule-based roles and the chat its built-in answers; nothing else changes.
 
 ## 5. Verify the installation end to end
 
@@ -175,6 +190,7 @@ python -m pytest -m "not kafka and not postgres"   # without Docker
 | Preflight: `database schema` version 4, need 5 | `python -m database init` (start.ps1 now runs it automatically) |
 | No approval cards although alerts are confirmed | `AGENT_APPROVAL_MODE=manual` missing in `.env`; or the alert was a false alarm (no action proposed) |
 | Approve does nothing | the agent service must be running; check `logs\stack\agent_service.log` |
-| Preflight: `small language model` warning | Ollama not running or the model not pulled; templates are used meanwhile |
+| Preflight: `agent team` or `chat language model` warning | Ollama not running or `mistral:7b` not pulled (`ollama pull mistral:7b`); rule-based roles and built-in answers are used meanwhile |
+| Agent Team page: messages say "rule-based role" | Ollama did not answer within `AGENT_OLLAMA_TIMEOUT_S`, or is not running; check `ollama list` |
 | A service keeps restarting | read `logs\stack\<service>.log`; the supervisor gives up after 3 restarts |
 | `ExecutionPolicy` error | use the `.bat` files, or `powershell -ExecutionPolicy Bypass -File ...` |

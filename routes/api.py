@@ -97,7 +97,9 @@ def chat():
     question = body.get("question")
     if not isinstance(question, str) or not question.strip():
         return jsonify(error="send a JSON body with a non-empty 'question'"), 400
-    return jsonify(services().chat().answer(question, page=str(body.get("page") or "")[:40] or None))
+    history = body.get("history") if isinstance(body.get("history"), list) else None
+    return jsonify(services().chat().answer(question, page=str(body.get("page") or "")[:40] or None,
+                                            history=history))
 
 
 @bp.get("/pipeline")

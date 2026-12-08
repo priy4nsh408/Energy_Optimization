@@ -1,0 +1,67 @@
+/* Agent team page: HTML agent nodes over an SVG edge layer in a fixed 1200 x 440 coordinate space. */
+.team-scroll { overflow-x: auto; }
+.team-flow { position: relative; width: 100%; min-width: 880px; aspect-ratio: 1200 / 440; }
+.team-edges { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.team-edges .edge { fill: none; stroke: #cbd5e1; stroke-width: 2.5; stroke-linecap: round; }
+.team-edges .edge.alt { stroke-dasharray: 6 7; }
+.team-edges .edge.used { stroke: #94a3b8; }
+.team-edges .edge.active { stroke: var(--edge, #2563eb); stroke-width: 4; stroke-dasharray: 10 8;
+                           animation: team-flow .8s linear infinite; }
+@keyframes team-flow { to { stroke-dashoffset: -36; } }
+.team-edges .edge-label { font-size: 13px; fill: #64748b; font-weight: 600; paint-order: stroke; stroke: #fff;
+                          stroke-width: 5px; stroke-linejoin: round; }
+.team-edges .packet circle { stroke: #fff; stroke-width: 2.5; filter: drop-shadow(0 2px 4px rgba(15, 23, 42, .35)); }
+.team-edges .packet text { font-size: 13px; font-weight: 700; fill: #fff; text-anchor: middle; dominant-baseline: central; }
+
+.tnode { position: absolute; transform: translate(-50%, -50%); width: 14.5%; min-width: 120px; text-align: center;
+         background: #fff; border: 2px solid var(--sb-line); border-radius: 14px; padding: .5rem .45rem .45rem;
+         box-shadow: 0 2px 10px rgba(15, 23, 42, .07); transition: box-shadow .25s, border-color .25s, transform .25s; }
+.tnode .avatar { width: 2.6rem; height: 2.6rem; border-radius: 50%; display: grid; place-items: center; margin: 0 auto .25rem;
+                 color: #fff; font-size: 1.25rem; background: var(--node, #64748b); }
+.tnode .tname { font-weight: 700; font-size: .85rem; color: var(--sb-ink); line-height: 1.15; }
+.tnode .trole { font-size: .7rem; color: var(--sb-muted); line-height: 1.2; }
+.tnode .tbadge { display: inline-block; margin-top: .25rem; font-size: .66rem; padding: .08rem .45rem; border-radius: 999px;
+                 background: #f1f5f9; color: #475569; }
+.tnode.ai { border-color: color-mix(in srgb, var(--node) 35%, #fff); }
+.tnode.small { width: 11%; min-width: 96px; padding: .35rem; }
+.tnode.small .avatar { width: 2rem; height: 2rem; font-size: 1rem; }
+.tnode.active { border-color: var(--node); box-shadow: 0 0 0 5px color-mix(in srgb, var(--node) 22%, transparent),
+                0 8px 22px rgba(15, 23, 42, .15); transform: translate(-50%, -50%) scale(1.05); }
+.tnode.done { border-color: color-mix(in srgb, var(--node) 55%, #fff); }
+.tnode.thinking .avatar { animation: team-pulse 1s ease-in-out infinite; }
+@keyframes team-pulse { 50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--node) 25%, transparent); } }
+.team-caption { margin-top: .6rem; padding: .55rem .75rem; border-radius: 10px; background: #f8fafc; border: 1px solid var(--sb-line);
+                font-size: .88rem; min-height: 2.6rem; }
+.team-caption strong { color: var(--sb-ink); }
+
+.team-incidents { max-height: 640px; overflow-y: auto; }
+.team-incidents .list-group-item { cursor: pointer; font-size: .85rem; }
+.team-incidents .list-group-item.active { background: #eff6ff; color: var(--sb-ink); border-color: #bfdbfe; }
+.team-incidents .flow { display: flex; gap: .25rem; margin-top: .25rem; }
+.team-incidents .flow span { width: .6rem; height: .6rem; border-radius: 50%; background: #e2e8f0; }
+.team-incidents .flow span.on { background: var(--c); }
+
+.team-transcript { max-height: 560px; overflow-y: auto; }
+.tmsg { display: grid; grid-template-columns: 2.2rem 1fr; gap: .6rem; margin-bottom: .75rem; opacity: 0;
+        transform: translateY(6px); animation: tmsg-in .35s ease-out forwards; }
+@keyframes tmsg-in { to { opacity: 1; transform: none; } }
+.tmsg .ico { width: 2.2rem; height: 2.2rem; border-radius: 50%; display: grid; place-items: center; color: #fff;
+             background: var(--node, #64748b); }
+.tmsg .bubble { border: 1px solid var(--sb-line); border-left: 4px solid var(--node, #64748b); border-radius: 10px;
+                padding: .5rem .7rem; background: #fff; font-size: .86rem; }
+.tmsg .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem; font-size: .76rem; color: var(--sb-muted); }
+.tmsg .head strong { color: var(--sb-ink); font-size: .84rem; }
+.tmsg .meta { font-size: .72rem; color: var(--sb-muted); margin-top: .3rem; }
+.tmsg .warn { color: #a16207; }
+.tmsg details { margin-top: .35rem; font-size: .78rem; }
+.tmsg details summary { cursor: pointer; color: #2563eb; }
+.tmsg table { font-size: .78rem; margin: .35rem 0 0; }
+.tmsg .pill { display: inline-block; padding: .05rem .45rem; border-radius: 999px; font-size: .72rem; font-weight: 600; }
+.pill.approved, .pill.executed { background: #dcfce7; color: #166534; }
+.pill.rejected, .pill.failed { background: #fee2e2; color: #991b1b; }
+.pill.awaiting_approval { background: #fef9c3; color: #a16207; }
+.verdict { font-weight: 700; font-size: .8rem; padding: .15rem .55rem; border-radius: 999px; }
+.verdict.improved { background: #dcfce7; color: #166534; }
+.verdict.mixed { background: #fef9c3; color: #a16207; }
+.verdict.worse { background: #fee2e2; color: #991b1b; }
+.verdict.no_change, .verdict.pending { background: #f1f5f9; color: #475569; }

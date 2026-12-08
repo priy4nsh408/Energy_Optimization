@@ -340,3 +340,29 @@ ALTER TABLE optimization_actions ADD COLUMN IF NOT EXISTS stored_at TIMESTAMPTZ 
 CREATE INDEX IF NOT EXISTS ix_optimization_actions_stored ON optimization_actions (stored_at DESC);
 
 INSERT INTO schema_version (version) VALUES (5) ON CONFLICT DO NOTHING;
+
+-- ==========================================================================
+-- Version 6: three cooperating agents (Detector, Planner, Executor; agent.team)
+-- ==========================================================================
+-- Every message between the agents of one incident, for the dashboard's agent-team view.
+ALTER TABLE agent_decisions ADD COLUMN IF NOT EXISTS team_log JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+-- Effect of executed agent actions: the zone's KPIs before vs after (agent.outcomes).
+CREATE TABLE IF NOT EXISTS agent_outcomes (
+    decision_id     UUID PRIMARY KEY,                    -- agent_decisions.decision_id
+    zone_id         TEXT NOT NULL,
+    executed_at     TIMESTAMPTZ NOT NULL,                -- simulated time
+    due_at          TIMESTAMPTZ NOT NULL,                -- simulated time the after-window is complete
+    actions         JSONB NOT NULL DEFAULT '[]'::jsonb,
+    expected        TEXT NOT NULL DEFAULT '',            -- the Planner agent's predicted effect
+    before          JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status          TEXT NOT NULL CHECK (status IN ('pending', 'evaluated')),
+    after           JSONB NOT NULL DEFAULT '{}'::jsonb,
+    improvement     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    summary         TEXT NOT NULL DEFAULT '',            -- the Executor agent's performance report
+    summarized_by   TEXT NOT NULL DEFAULT '',
+    evaluated_at    TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS ix_agent_outcomes_due ON agent_outcomes (status, due_at);
+
+INSERT INTO schema_version (version) VALUES (6) ON CONFLICT DO NOTHING;
