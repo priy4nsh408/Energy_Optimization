@@ -104,8 +104,13 @@ const App = (() => {
     }
     const detail = document.getElementById("sim-detail");
     if (detail) {
-      detail.textContent = sim ? `${sim.ticks} ticks · ${sim.message || ""}` :
-        "start workers.simulation_manager to control the simulation";
+      // The manager writes a heartbeat every 3 s; an old one means it is not running any more.
+      const stale = sim && sim.age_s != null && sim.age_s > 30;
+      detail.textContent = !sim ? "start workers.simulation_manager to control the simulation"
+        : stale ? `simulation manager not responding (last heartbeat ${Math.round(sim.age_s)} s ago): restart start.ps1 ` +
+                  "and check logs/stack/simulation_manager.log"
+        : `${sim.ticks} ticks · ${sim.message || ""}`;
+      detail.classList.toggle("text-danger", Boolean(stale));
     }
     emitLocal("status", status);
   }
@@ -162,7 +167,22 @@ const App = (() => {
         toast(`${label} sent to the simulation manager`, "success");
       } catch (e) { toast(`${label} failed: ${e.message}`, "danger"); }
     };
-    document.getElementById("btn-start").addEventListener("click", () => send("/api/simulation/start", {}, "Start"));
+    document.getElementById("btn-start").addEventListener("click", async () => {
+      await send("/api/simulation/start", {}, "Start");
+      // Tell the user when the command did not take effect, instead of silently staying paused.
+      setTimeout(async () => {
+        try {
+          const status = await api("/api/status");
+          const sim = status.simulation;
+          if (sim && sim.state === "running") return;
+          const why = !sim ? "the simulation manager is not running"
+            : sim.age_s > 30 ? `the simulation manager stopped responding ${Math.round(sim.age_s)} s ago`
+            : "the simulation manager did not receive the command (is Kafka running?)";
+          toast(`The simulation did not start: ${why}. Check the start.ps1 window and ` +
+                "logs/stack/simulation_manager.log, then press Start again.", "danger");
+        } catch (e) { /* status unavailable: the banner already says so */ }
+      }, 12000);
+    });
     document.getElementById("btn-stop").addEventListener("click", () => send("/api/simulation/stop", {}, "Stop"));
     document.getElementById("attack-type").addEventListener("change", renderParams);
     renderParams();

@@ -274,7 +274,9 @@ def main(argv: list[str] | None = None, stop_event: threading.Event | None = Non
         except ValidationError as exc:
             logger.warning("Invalid control message ignored", extra={"errors": exc.errors})
 
-    control = JsonConsumer(config.KAFKA, SERVICE, [SIMULATION_CONTROL], auto_offset_reset="latest")
+    # "earliest": a Start pressed while this service was still starting is not lost. Old commands are
+    # harmless: handle() ignores commands older than MAX_COMMAND_AGE.
+    control = JsonConsumer(config.KAFKA, SERVICE, [SIMULATION_CONTROL], auto_offset_reset="earliest")
     consumers.append((control, threading.Thread(target=control.run, args=(on_control,),
                                                 kwargs={"stop_event": stop_event}, daemon=True)))
     for _, thread in consumers:

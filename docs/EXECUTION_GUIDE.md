@@ -191,6 +191,8 @@ python -m pytest -m "not kafka and not postgres"   # without Docker
 | No approval cards although alerts are confirmed | `AGENT_APPROVAL_MODE=manual` missing in `.env`; or the alert was a false alarm (no action proposed) |
 | Approve does nothing | the agent service must be running; check `logs\stack\agent_service.log` |
 | Preflight: `agent team` or `chat language model` warning | Ollama not running or `mistral:7b` not pulled (`ollama pull mistral:7b`); rule-based roles and built-in answers are used meanwhile |
+| Start does nothing (stays "paused", 0 ticks) | Services from an earlier start are still running, so the new simulation manager refused to start. Run `scripts\windows\stop.ps1 -KeepDocker`, then `start.ps1` again. start.ps1 now detects this and says so. Always stop with Ctrl+C in the start window. |
+| A sensor stays "not trusted" | It is trusted again automatically once readings keep arriving and no alert concerning *that* sensor was raised for `AGENT_RECOVERY_QUIET_S` (30 simulated minutes); the zone card shows the time left. Time only passes while the simulation runs. |
 | Agent Team page: messages say "rule-based role" | Ollama did not answer within `AGENT_OLLAMA_TIMEOUT_S`, or is not running; check `ollama list` |
 | A service keeps restarting | read `logs\stack\<service>.log`; the supervisor gives up after 3 restarts |
 | `ExecutionPolicy` error | use the `.bat` files, or `powershell -ExecutionPolicy Bypass -File ...` |

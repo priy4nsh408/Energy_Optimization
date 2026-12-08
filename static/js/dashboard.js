@@ -57,8 +57,16 @@
     const pct = maxPower ? Math.min(100, 100 * (r.total_power_kw || 0) / maxPower) : 0;
     const color = Charts.zoneColor(r.zone_id, index);
     const changed = previousTimes[r.zone_id] && previousTimes[r.zone_id] !== r.event_time;
-    const isolated = (r.isolated_sensors || []).length
-      ? `<div class="isolated text-danger"><i class="bi bi-slash-circle"></i> not trusted: ${escapeHtml(r.isolated_sensors.map(Glossary.sensor).join(", "))} sensor</div>` : "";
+    const isolated = (r.isolations || []).map((i) => {
+      // Trusted again once no alert has concerned the sensor for the quiet period (agent.recovery).
+      const quietMs = 1000 * (window.DASHBOARD.recoveryQuietS || 1800);
+      const from = Math.max(Date.parse(i.since), i.last_alert_at ? Date.parse(i.last_alert_at) : 0);
+      const left = Math.ceil((from + quietMs - Date.parse(r.event_time)) / 60000);
+      const when = left > 0 ? `trusted again in about ${left} simulated min if its data stay normal`
+                            : "data look normal again: being restored";
+      return `<div class="isolated text-danger" title="${escapeHtml(when)}"><i class="bi bi-slash-circle"></i>
+        not trusted: ${escapeHtml(Glossary.sensor(i.sensor))} sensor <span class="text-muted">· ${escapeHtml(when)}</span></div>`;
+    }).join("");
     return `<div class="col-12 col-sm-6 col-lg-4"><div class="zone-card ${alertedZones.has(r.zone_id) ? "alerted" : ""} ${changed ? "updated" : ""}"
         style="--zone-color:${color}" id="zone-${escapeHtml(r.zone_id)}">
       <div class="d-flex justify-content-between align-items-start">

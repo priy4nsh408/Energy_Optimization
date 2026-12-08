@@ -26,6 +26,8 @@ from uuid import UUID
 
 from psycopg.rows import dict_row
 
+from agent.actions import alert_implicates
+
 MAX_HOURS = 24 * 14
 MAX_ROWS = 500
 # Simulated "now" of the current run, per table.
@@ -111,8 +113,20 @@ class DashboardData:
                    hvac_power_kw, lighting_power_kw, appliance_power_kw, total_power_kw, outdoor_temperature_c
             FROM sensor_readings ORDER BY zone_id, ingested_at DESC, event_time DESC""")
         isolated = self.isolated_sensors()
+        alerts: list[dict[str, Any]] = []
+        if isolated:
+            alerts = self._rows("""
+                SELECT zone_id, detected_at, alert_type, details->>'classification' AS classification
+                FROM security_alerts WHERE zone_id = ANY(%s)
+                  AND detected_at > (SELECT max(event_time) FROM sensor_readings) - interval '24 hours'""",
+                                ([i["zone_id"] for i in isolated],))
         for row in readings:
-            row["isolated_sensors"] = sorted(i["sensor"] for i in isolated if i["zone_id"] == row["zone_id"])
+            mine = [i for i in isolated if i["zone_id"] == row["zone_id"]]
+            row["isolated_sensors"] = sorted(i["sensor"] for i in mine)
+            # For the "trusted again in ..." countdown: the latest alert that concerns each sensor.
+            row["isolations"] = [{"sensor": i["sensor"], "since": i["since"], "last_alert_at": max(
+                (a["detected_at"] for a in alerts if a["zone_id"] == i["zone_id"]
+                 and alert_implicates(a, i["sensor"])), default=None)} for i in mine]
         return readings
 
     def isolated_sensors(self) -> list[dict[str, Any]]:

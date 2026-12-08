@@ -27,7 +27,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from agent.actions import ACTION_TYPES, SENSORS, ProposedAction
+from agent.actions import ACTION_TYPES, SENSORS, ProposedAction, alert_implicates
 from agent.isolation import SensorIsolationRegistry
 from config import AgentSettings, OptimizationSettings
 from optimization.constraints import validate_decision
@@ -63,9 +63,11 @@ class SafetyVerdict:
 
 class SafetyValidator:
     def __init__(self, agent: AgentSettings, optimization: OptimizationSettings,
-                 models: dict[str, ZoneEnergyModel], isolation: SensorIsolationRegistry) -> None:
+                 models: dict[str, ZoneEnergyModel], isolation: SensorIsolationRegistry, *,
+                 restore_quiet_s: float = 1800.0) -> None:
         self.agent, self.optimization = agent, optimization
         self.models, self.isolation = models, isolation
+        self.restore_quiet = timedelta(seconds=restore_quiet_s)
         self._history: list[tuple[str, datetime, str]] = []    # (zone, time, action id) of approved actions
         self._lock = threading.Lock()
 
@@ -122,10 +124,11 @@ class SafetyValidator:
         if action.action_type == "restore_sensor":
             if not isolated:
                 return [f"{sensor} sensor in {action.zone_id} is not isolated"]
-            recent = [a for a in security_relevant(zone_alerts)
-                      if datetime.fromisoformat(str(a["detected_at"])) >= now - timedelta(hours=1)]
-            return [f"{len(recent)} security alert(s) for {action.zone_id} in the last hour; "
-                    "restore only after the zone has been quiet for an hour"] if recent else []
+            recent = [a for a in zone_alerts if alert_implicates(a, sensor)
+                      and datetime.fromisoformat(str(a["detected_at"])) >= now - self.restore_quiet]
+            minutes = self.restore_quiet.total_seconds() / 60
+            return [f"{len(recent)} alert(s) concerning the {sensor} sensor of {action.zone_id} in the last "
+                    f"{minutes:.0f} min; restore only after {minutes:.0f} quiet minutes"] if recent else []
         if isolated:
             return [f"{sensor} sensor in {action.zone_id} is already isolated"]
         alert_ids = {str(a.get("alert_id")) for a in zone_alerts}

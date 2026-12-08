@@ -214,7 +214,8 @@ def main(argv: list[str] | None = None, stop_event: threading.Event | None = Non
     isolation = SensorIsolationRegistry()
     restored = isolation.load_from_database(database)
     models = building_models()
-    validator = SafetyValidator(settings, config.OPTIMIZATION, models, isolation)
+    validator = SafetyValidator(settings, config.OPTIMIZATION, models, isolation,
+                                restore_quiet_s=config.SYSTEM.recovery_quiet_s)
     data = PostgresDataSource(database)
     toolbox = AgentToolbox(data, isolation, validator, ZoneOptimizer(config.OPTIMIZATION, models), security_models)
     recorder = CompositeRecorder(JsonlRecorder(settings.audit_log), PostgresRecorder(database),
@@ -249,7 +250,8 @@ def main(argv: list[str] | None = None, stop_event: threading.Event | None = Non
     lock = threading.Lock()
     handler = AgentHandler(agent, IncidentDispatcher(settings, isolation), logger, lock)
     recovery = RecoveryLoop(RecoveryPolicy(data, isolation, validator,
-                                           KafkaCommandGateway(producer, isolation, OPTIMIZATION_COMMANDS)),
+                                           KafkaCommandGateway(producer, isolation, OPTIMIZATION_COMMANDS),
+                                           quiet_s=config.SYSTEM.recovery_quiet_s),
                             data, action_recorder, lock, logger, config.SYSTEM.recovery_interval_s, gate, outcomes)
     recovery_thread = threading.Thread(target=recovery.run, args=(stop_event,), name="recovery", daemon=True)
     recovery_thread.start()
