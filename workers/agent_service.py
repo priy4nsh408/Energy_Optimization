@@ -44,7 +44,7 @@ from __future__ import annotations
 import argparse
 import sys
 import threading
-from collections import Counter
+from collections import Counter, OrderedDict
 
 from confluent_kafka import KafkaException
 
@@ -79,11 +79,49 @@ from utils.shutdown import install_shutdown_handlers
 SERVICE = "agent_service"
 
 
+class IncidentQueue:
+    """Alerts waiting for the agents: at most one per (zone, alert type), served in turn.
+
+    A local model needs about a minute per incident while the simulation raises alerts every few
+    seconds. A plain first-in-first-out queue made a new attack in one zone wait behind dozens of
+    older alerts from another. Here a newer alert replaces the waiting one of the same zone and type
+    (its place in the line is kept), so every zone gets its turn and the agents see the latest state.
+    Alerts are acknowledged on Kafka when queued: waiting alerts are lost if the service stops.
+    """
+
+    def __init__(self) -> None:
+        self._pending: OrderedDict[tuple, dict] = OrderedDict()
+        self._cond = threading.Condition()
+        self.replaced = 0
+
+    @staticmethod
+    def key(alert: dict) -> tuple:
+        return alert.get("zone_id"), str((alert.get("details") or {}).get("classification") or alert.get("alert_type"))
+
+    def put(self, alert: dict) -> None:
+        with self._cond:
+            key = self.key(alert)
+            self.replaced += key in self._pending
+            self._pending[key] = alert
+            self._cond.notify()
+
+    def get(self, timeout: float) -> dict | None:
+        with self._cond:
+            if not self._pending and not self._cond.wait_for(lambda: bool(self._pending), timeout):
+                return None
+            return self._pending.popitem(last=False)[1]
+
+    def __len__(self) -> int:
+        with self._cond:
+            return len(self._pending)
+
+
 class AgentHandler:
     def __init__(self, agent: IncidentAgent, dispatcher: IncidentDispatcher, logger,
-                 lock: threading.Lock | None = None) -> None:
+                 lock: threading.Lock | None = None, queue: IncidentQueue | None = None) -> None:
         self.agent, self.dispatcher, self.logger = agent, dispatcher, logger
         self.lock = lock or threading.Lock()
+        self.queue = queue
         self.stats: Counter[str] = Counter()
 
     def __call__(self, message: ConsumedMessage) -> None:
@@ -94,6 +132,22 @@ class AgentHandler:
             self.stats["invalid"] += 1
             self.logger.debug("Invalid alert skipped", extra={"errors": exc.errors})
             return
+        if self.queue is not None:
+            self.queue.put(alert)                   # investigated by run_queue() in its own thread
+        else:
+            self.handle(alert)
+
+    def run_queue(self, stop_event: threading.Event) -> None:
+        while not stop_event.is_set():
+            alert = self.queue.get(timeout=1.0)
+            if alert is None:
+                continue
+            try:
+                self.handle(alert)
+            except Exception:  # noqa: BLE001 - one failing incident must not stop the agents
+                self.logger.exception("Incident handling failed", extra={"alert_id": alert.get("alert_id")})
+
+    def handle(self, alert: dict) -> None:
         investigate, why = self.dispatcher.should_investigate(alert)
         if not investigate:
             self.stats["skipped"] += 1
@@ -104,6 +158,7 @@ class AgentHandler:
             self.dispatcher.remember(alert, decision)
         self.stats["investigated"] += 1
         self.logger.info("Incident handled", extra={
+            "waiting": len(self.queue) if self.queue is not None else 0,
             "alert_id": alert["alert_id"], "zone_id": alert.get("zone_id"), "provider": decision.llm_provider,
             "likely_cause": decision.likely_cause, "confidence": decision.confidence,
             "outcome": decision.outcome, "errors": decision.errors})
@@ -248,7 +303,9 @@ def main(argv: list[str] | None = None, stop_event: threading.Event | None = Non
                               validator=validator, gateway=gate or gateway, recorder=recorder,
                               max_iterations=settings.max_iterations)
     lock = threading.Lock()
-    handler = AgentHandler(agent, IncidentDispatcher(settings, isolation), logger, lock)
+    handler = AgentHandler(agent, IncidentDispatcher(settings, isolation), logger, lock, IncidentQueue())
+    incident_thread = threading.Thread(target=handler.run_queue, args=(stop_event,), name="incidents", daemon=True)
+    incident_thread.start()
     recovery = RecoveryLoop(RecoveryPolicy(data, isolation, validator,
                                            KafkaCommandGateway(producer, isolation, OPTIMIZATION_COMMANDS),
                                            quiet_s=config.SYSTEM.recovery_quiet_s),
@@ -283,6 +340,7 @@ def main(argv: list[str] | None = None, stop_event: threading.Event | None = Non
     finally:
         stop_event.set()
         recovery_thread.join(timeout=10)
+        incident_thread.join(timeout=30)
         if decisions_thread is not None:
             decisions_thread.join(timeout=10)
             decisions_consumer.close()
@@ -290,6 +348,7 @@ def main(argv: list[str] | None = None, stop_event: threading.Event | None = Non
         producer.close()
         database.close()
         logger.info("Agent service stopped", extra={**handler.stats, "restored": recovery.restored,
+                                                    "superseded_alerts": handler.queue.replaced,
                                                     "outcomes_measured": recovery.measured})
     return 0
 
