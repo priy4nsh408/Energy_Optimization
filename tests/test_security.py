@@ -205,6 +205,20 @@ def test_verbatim_replay_hits_timestamp_rule(models):
     assert "timestamp_regression" in hits
 
 
+def test_restarted_simulation_is_not_a_replay(models):
+    """A new simulation run restarts the sequence numbers while time moves on: a new session."""
+    monitor = SecurityMonitor(models)
+    first = BuildingSimulator(SimulatorSettings(interval_seconds=1, speed_factor=300, random_seed=1,
+                                                start_time=EVAL_START))
+    for _ in range(24):
+        for event in first.tick():
+            monitor.process(event)
+    second = BuildingSimulator(SimulatorSettings(interval_seconds=1, speed_factor=300, random_seed=2,
+                                                 start_time=first.sim_time + timedelta(minutes=5)))
+    rules = [h.rule for _ in range(12) for e in second.tick() for h in monitor.process(e).detection.hits]
+    assert "timestamp_regression" not in rules
+
+
 def test_classification_priorities():
     replay = RuleHit("replayed_values", "replay", "")
     temp = RuleHit("temperature_rate", "temperature_spoofing", "")
