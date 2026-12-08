@@ -251,6 +251,30 @@ class TestOllamaJson:
         with pytest.raises(SLMError, match="no valid JSON"):
             slm.generate_json("s", "p", {"type": "object", "required": ["summary"]})
 
+    def test_missing_model_says_how_to_fix_it(self):
+        class Missing(BaseHTTPRequestHandler):
+            def do_POST(self):  # noqa: N802
+                self.rfile.read(int(self.headers["Content-Length"]))
+                data = json.dumps({"error": "model 'mistral:7b' not found"}).encode()
+                self.send_response(404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Missing)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            slm = OllamaSLM(SLMSettings(provider="ollama", base_url=f"http://127.0.0.1:{server.server_port}",
+                                        model="mistral:7b", timeout_s=5))
+            with pytest.raises(SLMError, match="ollama pull mistral:7b"):
+                slm.generate("s", "p")
+        finally:
+            server.shutdown()
+
     def test_connection_failure_backs_off(self):
         slm = OllamaSLM(SLMSettings(provider="ollama", base_url="http://127.0.0.1:9", timeout_s=1))
         with pytest.raises(SLMError, match="not reachable at"):
