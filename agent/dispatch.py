@@ -16,6 +16,7 @@ import threading
 from datetime import datetime, timedelta
 from typing import Any
 
+from agent.actions import ALERT_SENSORS
 from agent.data import SEVERITY_RANK
 from agent.isolation import SensorIsolationRegistry
 from config import AgentSettings
@@ -55,6 +56,11 @@ class IncidentDispatcher:
             contained = self._contained.get(key)
             if contained and self.isolation and all(self.isolation.is_isolated(z, s) for z, s in contained):
                 return False, "contained: sensor already isolated"
+            # Also contained when every sensor this alert type implicates is already quarantined (e.g. by an
+            # earlier investigation, restored from the database): re-investigating cannot add anything.
+            sensors = ALERT_SENSORS.get(key[1])
+            if sensors and key[0] and self.isolation and all(self.isolation.is_isolated(key[0], s) for s in sensors):
+                return False, f"contained: {', '.join(sensors)} sensor(s) of {key[0]} already quarantined"
             last = self._last.get(key)
             cooldown = (self.settings.incident_cooldown_s if self._acted.get(key, True)
                         else min(self.settings.incident_cooldown_s, self.settings.unconfirmed_recheck_s))

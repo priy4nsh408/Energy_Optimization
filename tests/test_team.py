@@ -332,3 +332,36 @@ class TestChatAgent:
     def test_built_in_answer_when_the_model_fails(self):
         r = ChatAssistant(FakeData(), ChatModel(fail=True)).answer("How much power is the building using now?")
         assert r["source"] == "built-in answers" and r["answer"].startswith("The building uses 10.0 kW")
+
+
+# --------------------------------------------------------------------------- alert queue and containment
+def test_incident_queue_keeps_the_newest_alert_per_zone_and_serves_zones_in_turn():
+    from workers.agent_service import IncidentQueue
+
+    def alert(zone, n, kind="temperature_spoofing"):
+        return {"alert_id": f"{zone}-{n}", "zone_id": zone, "details": {"classification": kind}}
+
+    queue = IncidentQueue()
+    for n in range(5):
+        queue.put(alert("Z1", n))                    # a burst of Z1 alerts while the agents are busy
+    queue.put(alert("Z4", 0))
+    queue.put(alert("Z1", 5, "replay"))
+    assert len(queue) == 3 and queue.replaced == 4
+    order = [queue.get(timeout=0.1)["alert_id"] for _ in range(3)]
+    assert order == ["Z1-4", "Z4-0", "Z1-5"]           # Z4 waits for one Z1 incident, not five
+    assert queue.get(timeout=0.01) is None
+
+
+def test_alerts_on_already_quarantined_sensors_are_contained():
+    from agent.dispatch import IncidentDispatcher
+    from agent.isolation import SensorIsolationRegistry
+
+    isolation = SensorIsolationRegistry()
+    dispatcher = IncidentDispatcher(AgentSettings(), isolation)
+    b = Building()
+    alert = b.alert("Z1", "temperature_spoofing")
+    isolation.isolate("Z1", "temperature", since=b.data.now(), reason="earlier incident")
+    investigate, why = dispatcher.should_investigate(alert)
+    assert not investigate and "already quarantined" in why
+    assert dispatcher.should_investigate(b.alert("Z4", "temperature_spoofing"))[0]     # other zones still handled
+    assert dispatcher.should_investigate(b.alert("Z1", "abnormal_power"))[0]            # power meter is trusted
