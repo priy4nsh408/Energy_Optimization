@@ -114,6 +114,10 @@ TOOL_SPECS: list[dict[str, Any]] = [
                              "description": "Corrective actions and follow-ups for the operator"}})},
 ]
 REPLAY_WINDOW_MIN = 50 * 60          # 24 h analysed + 26 h detector warm-up
+# The detectors are re-run on the readings around the alert, not on the newest ones: with a slow local
+# model and a fast simulation the agent can reach an alert hours (simulated) after it was raised, when
+# the attack is over and the newest readings are clean.
+ALERT_FOCUS_AFTER_MIN = 60
 MAX_ANOMALY_WINDOW_MIN = 360
 READ_TOOLS = {"get_sensor_data", "get_energy_data", "get_weather_and_carbon", "run_anomaly_detection",
               "run_drift_analysis", "run_energy_optimization"}
@@ -139,6 +143,14 @@ class IncidentContext:
     alert: dict[str, Any] | None
     proposals: list[ProposedAction] = field(default_factory=list)
     assessment: dict[str, Any] | None = None
+    focus: datetime | None = None          # alert time: the detectors are re-run around it
+
+    def __post_init__(self) -> None:
+        if self.focus is None and self.alert and self.alert.get("detected_at"):
+            try:
+                self.focus = datetime.fromisoformat(str(self.alert["detected_at"]))
+            except ValueError:
+                self.focus = None
 
 
 def _stats(values: list[float]) -> dict[str, float] | None:
@@ -270,19 +282,25 @@ class AgentToolbox:
         return {"weather": self.data.weather(), "carbon_intensity": self.data.carbon(),
                 "note": "source 'mock' = synthetic development data, not a real measurement"}
 
-    def _replay(self, zone: str):
-        """Replay the zone's last REPLAY_WINDOW_MIN through fresh Module 8 detectors.
+    def _replay(self, zone: str, focus: datetime | None = None):
+        """Replay REPLAY_WINDOW_MIN of the zone's readings through fresh Module 8 detectors.
 
-        The result is cached per zone until a newer reading arrives, so the
-        anomaly and drift tools share one replay per incident.
+        The replay ends ALERT_FOCUS_AFTER_MIN after ``focus`` (the alert time), or at the newest
+        reading if that is earlier or no focus is given. The result is cached per zone and end
+        time, so the anomaly and drift tools share one replay per incident.
         """
         if self.security_models is None:
             raise ValueError("no trained security detectors loaded (run python -m security.train)")
         latest = self.data.latest_event(zone)
-        key = latest["event_id"] if latest else None
+        end = _time(latest) if latest else None
+        if end is not None and focus is not None:
+            end = min(end, focus + timedelta(minutes=ALERT_FOCUS_AFTER_MIN))
+        key = (latest["event_id"] if latest else None, end)
         cached = self._replays.get(zone)
         if cached is None or cached[0] != key:
-            events = self.data.recent_events(zone, REPLAY_WINDOW_MIN)
+            behind = (_time(latest) - end).total_seconds() / 60 if latest else 0.0
+            events = [e for e in self.data.recent_events(zone, REPLAY_WINDOW_MIN + behind) if _time(e) <= end] \
+                if latest else []
             # Isolation Forest scores do not depend on history and are slow (~50 ms per reading), so
             # they are computed for the analysed window only; rules and drift see the full history.
             forest = _WindowedAnomaly(self.security_models.anomaly)
@@ -301,7 +319,7 @@ class AgentToolbox:
         minutes = min(max(int(args["minutes"]), 30), MAX_ANOMALY_WINDOW_MIN)
         # The replay includes >= 26 h of history before the window, as in streaming (rate features,
         # day-old data for replay checks).
-        events, outputs = self._replay(zone)
+        events, outputs = self._replay(zone, ctx.focus)
         if not events:
             return {"zone_id": zone, "readings": 0}
         start = _time(events[-1]) - timedelta(minutes=minutes)
@@ -323,7 +341,12 @@ class AgentToolbox:
                 flagged_times.append(event["timestamp"])
                 for hit in detection.hits:
                     rules[hit.rule] = rules.get(hit.rule, 0) + 1
+        latest = self.data.latest_event(zone)
+        behind = round((_time(latest) - ctx.focus).total_seconds() / 60) if latest and ctx.focus else None
         return {"zone_id": zone, "history_hours": _history_hours(events),
+                "window": f"{start.isoformat()} - {events[-1]['timestamp']}",
+                "alert_time": ctx.focus.isoformat() if ctx.focus else None,
+                "investigated_minutes_after_alert": behind,
                 "readings_evaluated": evaluated, "flagged": len(flagged_times),
                 "flagged_by_type": by_type, "rules_triggered": dict(sorted(rules.items(), key=lambda kv: -kv[1])[:8]),
                 "first_flagged": flagged_times[0] if flagged_times else None,
@@ -334,7 +357,7 @@ class AgentToolbox:
 
     def run_drift_analysis(self, args: dict[str, Any], ctx: IncidentContext) -> dict[str, Any]:
         zone = self._zone(args)
-        events, outputs = self._replay(zone)
+        events, outputs = self._replay(zone, ctx.focus)
         cutoff = _time(events[-1]) - timedelta(hours=24) if events else None
         outputs = [o for e, o in zip(events, outputs) if _time(e) > cutoff]
 
