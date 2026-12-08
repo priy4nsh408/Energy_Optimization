@@ -569,6 +569,7 @@ class AgentSettings:
     ollama_timeout_s: float = 300.0         # per agent answer; a 7B model on a laptop CPU is slow
     outcome_settle_s: float = 900.0         # simulated time after an action before its effect is measured
     outcome_window_s: float = 3600.0        # simulated window compared before vs after the action
+    max_alert_age_s: float = 86400.0        # alerts raised longer ago (simulated, vs the newest reading) are skipped
 
     def __post_init__(self) -> None:
         if self.approval_mode not in self.APPROVAL_MODES:
@@ -615,6 +616,7 @@ class AgentSettings:
             ollama_timeout_s=_get_float("AGENT_OLLAMA_TIMEOUT_S", 300.0, minimum=5, maximum=3600),
             outcome_settle_s=_get_float("AGENT_OUTCOME_SETTLE_S", 900.0, minimum=0, maximum=86400),
             outcome_window_s=_get_float("AGENT_OUTCOME_WINDOW_S", 3600.0, minimum=300, maximum=86400),
+            max_alert_age_s=_get_float("AGENT_MAX_ALERT_AGE_S", 86400.0, minimum=600, maximum=30 * 86400),
         )
 
 

@@ -148,6 +148,11 @@ class AgentHandler:
                 self.logger.exception("Incident handling failed", extra={"alert_id": alert.get("alert_id")})
 
     def handle(self, alert: dict) -> None:
+        stale = self.dispatcher.is_stale(alert, self.agent.data.now())
+        if stale:
+            self.stats["stale"] += 1
+            self.logger.debug("Alert not investigated", extra={"alert_id": alert["alert_id"], "reason": stale})
+            return
         investigate, why = self.dispatcher.should_investigate(alert)
         if not investigate:
             self.stats["skipped"] += 1

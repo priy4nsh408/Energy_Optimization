@@ -365,3 +365,25 @@ def test_alerts_on_already_quarantined_sensors_are_contained():
     assert not investigate and "already quarantined" in why
     assert dispatcher.should_investigate(b.alert("Z4", "temperature_spoofing"))[0]     # other zones still handled
     assert dispatcher.should_investigate(b.alert("Z1", "abnormal_power"))[0]            # power meter is trusted
+
+
+def test_stale_alerts_are_not_investigated():
+    from agent.dispatch import IncidentDispatcher
+
+    b = Building()
+    dispatcher = IncidentDispatcher(AgentSettings(max_alert_age_s=86400))
+    now = b.data.now()
+    old = {**b.alert(), "detected_at": (now - timedelta(hours=30)).isoformat()}
+    assert dispatcher.is_stale(old, now).startswith("stale: raised 30 simulated h")
+    assert dispatcher.is_stale(b.alert(), now) is None
+
+
+def test_detector_sees_the_rule_based_cross_check(tmp_path):
+    b = Building()
+    stub_detectors(b, CONFIRMING)
+    model = FakeModel(DETECTED, PLAN)
+    make_team(b, tmp_path, llm=model).run(b.alert())
+    prompt = next(p for s, p in model.prompts if s is DETECTOR_SCHEMA)
+    facts = json.loads(prompt.split("Facts (JSON):\n", 1)[1])
+    assert facts["rule_based_check"]["confirmed"] is True
+    assert facts["rule_based_check"]["evidence"].startswith("9 re-run readings of this type")

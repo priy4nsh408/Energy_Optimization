@@ -73,6 +73,8 @@ DETECTOR_SYSTEM = (
     "classify it and describe it so the Planner agent can fix it. Detectors produce false alarms: if re-running them "
     "flags (almost) nothing, call it a false alarm. Results based on less than 24 hours of history are unreliable. "
     "Data drift (seasonal change) is real but is not an attack. List the sensors you think are compromised. "
+    "The facts include a rule-based cross-check of the same evidence: read the drift-window and flagged-reading counts "
+    "carefully, and if you disagree with the cross-check, say why in the description. "
     + GROUND_RULES)
 PLANNER_SYSTEM = (
     "You are the Planner agent of a smart office building. The Detector agent found a problem in one zone. Choose the "
@@ -280,7 +282,23 @@ class IncidentTeam:
                                                     "other_zones_latest_temperature_c", "isolated_sensors")},
             "energy": {k: energy.get(k) for k in ("current", "same_hours_yesterday")},
             "weather": (weather.get("weather") or {}),
+            "rule_based_check": self._rule_check(alert, results),
         }
+
+    def _rule_check(self, alert: dict[str, Any], results: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        """The deterministic playbook's verdict on the same evidence, as a cross-check for the model."""
+        classification = _classification(alert)
+        anomaly, drift = results.get("run_anomaly_detection", {}), results.get("run_drift_analysis", {})
+        if classification in ("gradual_manipulation", "data_drift"):
+            key = "security_drift" if classification == "gradual_manipulation" else "data_drift"
+            evidence = f"{(drift.get(key) or {}).get('windows_with_drift', 0)} {key.replace('_', ' ')} windows"
+            rule = f"confirmed if at least one {key.replace('_', ' ')} window was found"
+        else:
+            evidence = (f"{(anomaly.get('flagged_by_type') or {}).get(classification, 0)} re-run readings of this type, "
+                        f"{anomaly.get('flagged', 0)} flagged in total")
+            rule = "confirmed if at least 2 re-run readings of the alerted type (or 1 plus 3 flagged in total)"
+        return {"confirmed": self.policy._confirmed(classification, results), "evidence": evidence, "rule": rule,
+                "note": "a deterministic cross-check of the same evidence; explain if you disagree"}
 
     def _offline_report(self, alert: dict[str, Any], results: dict[str, dict[str, Any]]) -> dict[str, Any]:
         classification = _classification(alert)

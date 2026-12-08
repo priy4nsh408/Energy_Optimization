@@ -46,6 +46,15 @@ class IncidentDispatcher:
             if isolated:
                 self._contained[incident_key(alert)] = isolated
 
+    def is_stale(self, alert: dict[str, Any], now: datetime | None) -> str | None:
+        """Why an alert is too old to investigate (simulated time ``now`` = newest reading), or None."""
+        if now is None:
+            return None
+        age = (now - datetime.fromisoformat(str(alert["detected_at"]))).total_seconds()
+        if age > self.settings.max_alert_age_s:
+            return f"stale: raised {age / 3600:.0f} simulated h before the newest reading"
+        return None
+
     def should_investigate(self, alert: dict[str, Any]) -> tuple[bool, str]:
         severity = str(alert.get("severity", "low"))
         if SEVERITY_RANK.get(severity, 0) < SEVERITY_RANK[self.settings.min_alert_severity]:
