@@ -207,10 +207,11 @@ class RuleEngine:
         zone = reading.zone_id
         hits: list[RuleHit] = []
 
-        # Replay: time/sequence going backwards.
+        # Replay: time going backwards (old messages re-sent). A sequence number that drops while time
+        # moves forward is a restarted producer (e.g. the simulation was restarted), not a replay: it
+        # starts a new session. Flagging it would label every later reading "replay" and hide real attacks.
         last_time = self._last_time.get(zone)
-        if last_time is not None and (reading.event_time <= last_time
-                                      or reading.sequence <= self._last_sequence[zone]):
+        if last_time is not None and reading.event_time <= last_time:
             hits.append(RuleHit("timestamp_regression", "replay",
                                 f"time {reading.event_time.isoformat()} / sequence {reading.sequence} "
                                 f"not after {last_time.isoformat()} / {self._last_sequence[zone]}"))

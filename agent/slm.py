@@ -73,6 +73,14 @@ class OllamaSLM:
                 # Ollama before 0.5 has no JSON-schema outputs: ask for plain JSON instead.
                 response = self.session.post(f"{self.settings.base_url}/api/chat", json={**body, "format": "json"},
                                              timeout=self.settings.timeout_s)
+            if response.status_code == 404:
+                detail = ""
+                try:
+                    detail = str(response.json().get("error", ""))
+                except ValueError:
+                    pass
+                raise SLMError(f"{self.name}: Ollama has no model '{self.settings.model}' ({detail or 'not found'}). "
+                               f"Run: ollama pull {self.settings.model}  (ollama list shows the models you have)")
             response.raise_for_status()
             text = str(response.json()["message"]["content"])
         except requests.ConnectionError as exc:

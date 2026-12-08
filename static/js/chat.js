@@ -12,6 +12,7 @@
     "pages.pipeline": ["How does the data pipeline work?", "What is Kafka?", "Is the simulation running?"],
   };
   const el = (id) => document.getElementById(id);
+  const AGENT_NAME = "Optimization Agent";   // shown instead of the model name (the model is in the tooltip)
   const history = [];                       // [{role: "user"|"assistant", text}]
   const TOPIC_NAMES = {power: "live power", energy: "energy & CO₂", security: "security alerts", agent: "agent decisions",
                        team: "agent team", approvals: "approvals", accuracy: "ML accuracy", optimizer: "optimizer",
@@ -26,7 +27,10 @@
       const src = document.createElement("span");
       src.className = "src";
       const used = (topics || []).filter((t) => t !== "unknown").map((t) => TOPIC_NAMES[t] || t);
-      src.textContent = `answered with ${source}` + (used.length ? ` · looked at: ${used.join(", ")}` : "");
+      const byModel = source !== "built-in answers";
+      src.textContent = (byModel ? `answered by the ${AGENT_NAME}` : "answered from the built-in answers") +
+        (used.length ? ` · looked at: ${used.join(", ")}` : "");
+      if (byModel) src.title = `Runs on ${source}`;
       msg.appendChild(src);
     }
     el("chat-log").appendChild(msg);
@@ -52,8 +56,7 @@
     add(question, "user");
     el("chat-input").value = "";
     const typing = add(window.DASHBOARD.slmName
-      ? `${window.DASHBOARD.slmName.split(" ")[0]} is thinking… (a local model can take up to a minute)`
-      : "looking it up…", "bot typing");
+      ? `The ${AGENT_NAME} is thinking… (this can take up to a minute)` : "looking it up…", "bot typing");
     try {
       const r = await App.postJson("/api/chat", {question, page: window.DASHBOARD.page, history: history.slice(-6)});
       typing.remove();
@@ -76,7 +79,7 @@
   document.addEventListener("DOMContentLoaded", () => {
     if (!el("chat-open")) return;
     el("chat-mode").textContent = window.DASHBOARD.slmName
-      ? `AI chat agent: picks the live data it needs, answers with ${window.DASHBOARD.slmName}`
+      ? "AI agent: picks the live data it needs and answers your questions"
       : "answers from the live data";
     suggest(SUGGESTIONS[window.DASHBOARD.page] || SUGGESTIONS["pages.index"]);
     el("chat-open").addEventListener("click", () => toggle(true));
