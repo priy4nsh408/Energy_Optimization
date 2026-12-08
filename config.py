@@ -525,21 +525,25 @@ class OptimizationSettings:
 
 @dataclass(frozen=True)
 class AgentSettings:
-    """Agentic AI (LangGraph) incident agent.
+    """Agentic AI (LangGraph) incident response.
 
     ``llm_provider``:
-      * ``anthropic`` - Claude through the Anthropic API (credentials from the
-        environment, e.g. ``ANTHROPIC_API_KEY``; never logged).
-      * ``offline`` - deterministic rule-based policy, clearly labelled as such
-        in every record. No LLM is called. For development, tests and demos
-        without an API key.
-      * ``auto`` - ``anthropic`` when ``ANTHROPIC_API_KEY`` is set, else ``offline``.
+      * ``ollama`` - a team of three cooperating agents (Detector, Planner,
+        Executor; :mod:`agent.team`) running on a local model served by Ollama
+        (``AGENT_OLLAMA_MODEL``, default ``mistral:7b``). No API key, no cost.
+        If Ollama does not answer, each agent falls back to its deterministic
+        rule-based role, and the record says so.
+      * ``offline`` - the same three-agent team with only the deterministic
+        rule-based roles (no model is called). For tests and reproducible runs.
+      * ``anthropic`` - the earlier single Claude agent (:mod:`agent.graph`);
+        needs ``ANTHROPIC_API_KEY``.
+      * ``auto`` - ``ollama``.
 
     Whatever the provider, every action goes through the deterministic safety
     validator and only the *simulated* building is changed.
     """
 
-    PROVIDERS: ClassVar[tuple[str, ...]] = ("auto", "anthropic", "offline")
+    PROVIDERS: ClassVar[tuple[str, ...]] = ("auto", "ollama", "anthropic", "offline")
     EFFORTS: ClassVar[tuple[str, ...]] = ("low", "medium", "high", "xhigh", "max")
     APPROVAL_MODES: ClassVar[tuple[str, ...]] = ("auto", "manual")
     SEVERITIES: ClassVar[tuple[str, ...]] = ("low", "medium", "high", "critical")
@@ -560,6 +564,11 @@ class AgentSettings:
     audit_log: Path = BASE_DIR / "logs" / "agent_decisions.jsonl"
     approval_mode: str = "auto"             # manual: safety-approved actions also wait for an operator
     approval_timeout_s: float = 300.0       # wall-clock seconds before a waiting action expires
+    ollama_url: str = "http://localhost:11434"
+    ollama_model: str = "mistral:7b"
+    ollama_timeout_s: float = 300.0         # per agent answer; a 7B model on a laptop CPU is slow
+    outcome_settle_s: float = 900.0         # simulated time after an action before its effect is measured
+    outcome_window_s: float = 3600.0        # simulated window compared before vs after the action
 
     def __post_init__(self) -> None:
         if self.approval_mode not in self.APPROVAL_MODES:
@@ -573,9 +582,12 @@ class AgentSettings:
 
     @property
     def resolved_provider(self) -> str:
-        if self.llm_provider != "auto":
-            return self.llm_provider
-        return "anthropic" if os.environ.get("ANTHROPIC_API_KEY") else "offline"
+        return "ollama" if self.llm_provider == "auto" else self.llm_provider
+
+    @property
+    def uses_team(self) -> bool:
+        """The three-agent team (Ollama or offline roles); ``anthropic`` keeps the single Claude agent."""
+        return self.resolved_provider in ("ollama", "offline")
 
     @classmethod
     def from_env(cls) -> "AgentSettings":
@@ -598,6 +610,11 @@ class AgentSettings:
             audit_log=_resolve_path(_get_str("AGENT_AUDIT_LOG", "logs/agent_decisions.jsonl")),
             approval_mode=_get_str("AGENT_APPROVAL_MODE", "auto").lower(),
             approval_timeout_s=_get_float("AGENT_APPROVAL_TIMEOUT_S", 300.0, minimum=10, maximum=86400),
+            ollama_url=_get_str("AGENT_OLLAMA_URL", _get_str("SLM_BASE_URL", "http://localhost:11434")).rstrip("/"),
+            ollama_model=_get_str("AGENT_OLLAMA_MODEL", "mistral:7b"),
+            ollama_timeout_s=_get_float("AGENT_OLLAMA_TIMEOUT_S", 300.0, minimum=5, maximum=3600),
+            outcome_settle_s=_get_float("AGENT_OUTCOME_SETTLE_S", 900.0, minimum=0, maximum=86400),
+            outcome_window_s=_get_float("AGENT_OUTCOME_WINDOW_S", 3600.0, minimum=300, maximum=86400),
         )
 
 
@@ -657,20 +674,20 @@ class SystemSettings:
 
 @dataclass(frozen=True)
 class SLMSettings:
-    """Optional small language model (served locally by Ollama) for plain-language text.
+    """Local language model (served by Ollama) for the dashboard chat agent and explanations.
 
-    It only *explains*: actions waiting for operator approval (``agent.explainer``)
-    and answers in the dashboard chat (``services.chat``). It never decides
-    anything; without it (``SLM_PROVIDER=off`` or Ollama not running) both use
-    built-in templates.
+    It writes text: chat answers from the live data (``services.chat``) and
+    explanations of actions waiting for operator approval (``agent.explainer``).
+    It never decides anything. ``auto`` uses Ollama when it answers and the
+    built-in templates otherwise; ``off`` always uses the templates.
     """
 
-    PROVIDERS: ClassVar[tuple[str, ...]] = ("off", "ollama")
+    PROVIDERS: ClassVar[tuple[str, ...]] = ("off", "auto", "ollama")
 
-    provider: str = "off"
+    provider: str = "auto"
     base_url: str = "http://localhost:11434"
-    model: str = "qwen2.5:1.5b"
-    timeout_s: float = 30.0
+    model: str = "mistral:7b"
+    timeout_s: float = 120.0
 
     def __post_init__(self) -> None:
         if self.provider not in self.PROVIDERS:
@@ -683,10 +700,10 @@ class SLMSettings:
     @classmethod
     def from_env(cls) -> "SLMSettings":
         return cls(
-            provider=_get_str("SLM_PROVIDER", "off").lower(),
+            provider=_get_str("SLM_PROVIDER", "auto").lower(),
             base_url=_get_str("SLM_BASE_URL", "http://localhost:11434").rstrip("/"),
-            model=_get_str("SLM_MODEL", "qwen2.5:1.5b"),
-            timeout_s=_get_float("SLM_TIMEOUT_S", 30.0, minimum=1, maximum=600),
+            model=_get_str("SLM_MODEL", "mistral:7b"),
+            timeout_s=_get_float("SLM_TIMEOUT_S", 120.0, minimum=1, maximum=600),
         )
 
 
@@ -792,7 +809,8 @@ class BaseConfig:
             "agent_approval": self.AGENT.approval_mode,
             "slm": f"{self.SLM.provider} ({self.SLM.model})" if self.SLM.enabled else "off",
             "agent_llm": f"{self.AGENT.resolved_provider}"
-                         + (f" ({self.AGENT.llm_model})" if self.AGENT.resolved_provider == "anthropic" else ""),
+                         + (f" ({self.AGENT.llm_model})" if self.AGENT.resolved_provider == "anthropic" else
+                            f" ({self.AGENT.ollama_model})" if self.AGENT.resolved_provider == "ollama" else ""),
             "simulator": (f"{self.SIMULATOR.building_id} every {self.SIMULATOR.interval_seconds}s"
                           f" at {self.SIMULATOR.speed_factor}x"),
             "log_level": self.LOGGING.level,

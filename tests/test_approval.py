@@ -235,7 +235,7 @@ class TestOllamaSLM:
         assert not slm.available()[0]
 
     def test_settings(self):
-        assert not SLMSettings().enabled
+        assert SLMSettings().enabled and not SLMSettings(provider="off").enabled
         with pytest.raises(ConfigurationError):
             SLMSettings(provider="gpt")
 

@@ -1236,15 +1236,64 @@ Each run:
   buttons. An approved action is validated again against the latest state before it runs;
   unanswered ones expire after `AGENT_APPROVAL_TIMEOUT_S`. Each action shows its progress:
   proposed → safety check → your approval → carried out.
-- **Small language model (optional).** `SLM_PROVIDER=ollama` lets a local model (default
-  `qwen2.5:1.5b`) word the explanations and chat answers from facts in the database. It explains
-  but never decides; without it, built-in templates are used.
+- **Local language model.** A model served by Ollama (default `mistral:7b`, see the next section)
+  words the explanations and chat answers from facts in the database. Without it, built-in
+  templates are used.
 - **Ask AI chat** on every page answers basic questions about the live data and the models.
 - **Data Pipeline page**: a live diagram of the data flow with counts per stage and per Kafka topic.
 
 ```powershell
 python -m pytest tests/test_approval.py tests/test_chat.py   # approval gate, explainer, SLM client, chat
 ```
+
+## Three cooperating AI agents on a local model (Ollama, Mistral 7B)
+
+Security incidents are handled by a **team of three agents** (`agent/team.py`, one LangGraph graph)
+that work on their own, without an API key:
+
+| Agent | Input | What it decides | Output to |
+|---|---|---|---|
+| **Detector** | the alert + five tools (sensor data, energy, weather/carbon, anomaly and drift detectors re-run on the latest data) | is the problem real, what type, which sensors are compromised | Planner (problem report) or Executor (nothing to fix) |
+| **Planner** | the Detector's report + a catalog of allowed actions with **effect estimates** (heat-balance model: HVAC kW change of returning to the schedule; optimizer: recommended setpoint and saving) | up to 3 actions and how each changes the readings and the energy use | safety validator |
+| *Safety validator* | every proposed action | approve or reject (deterministic rules, not AI; cannot be overruled) | Executor |
+| **Executor** | approved actions | carries them out on the simulated building, reports, and **measures the effect** | building, operator |
+
+- **Model.** Each agent is `mistral:7b` served by [Ollama](https://ollama.com) and answers in JSON
+  that must match a schema (`AGENT_LLM_PROVIDER=auto`/`ollama`, `AGENT_OLLAMA_MODEL`). Invalid
+  answers are asked again once; if Ollama is down or answers badly, that agent uses its
+  **rule-based role** and the record says so (`llm_provider` e.g. `ollama -> offline (fallback)`).
+  `AGENT_LLM_PROVIDER=offline` runs the team with the rule-based roles only (reproducible).
+- **Guardrails** can only make the Detector more careful: with less than ~24 h of history
+  (cold start), or when the re-run detectors find no flagged reading and no drift, an alert is
+  not confirmed whatever the model says.
+- **Measured performance.** After `AGENT_OUTCOME_SETTLE_S` (15 min) + `AGENT_OUTCOME_WINDOW_S`
+  (1 h) of simulated time, `agent/outcomes.py` compares the zone **before vs after** the actions:
+  *suspicious readings still used per hour* (flagged readings from sensors that were not
+  quarantined: what a quarantine is meant to stop), control commands based on suspicious
+  readings, average power (judged only when occupancy and outdoor temperature are comparable in
+  both windows) and comfort gap. Detector alerts per hour are shown as context only: quarantining
+  a sensor does not stop an attacker, it stops the system trusting the sensor. The Executor
+  writes the performance report. It is a before/after comparison in one zone, not a controlled
+  experiment, and the reports say so.
+- **Autonomy.** With `AGENT_APPROVAL_MODE=auto` the agents act on their own; every action still
+  passes the safety validator. `manual` adds operator approval.
+- **Agent Team page** (`/team`): an animated diagram replays each incident message by message
+  (Detector → Planner → Safety validator → Executor → building), with the full conversation, the
+  safety verdicts, the before/after KPIs and per-agent statistics (model answers, fallbacks,
+  guardrail checks, mean time).
+- **Chat agent.** The Ask AI chat picks the live data sources it needs (keywords, or the model
+  when no keyword matches), keeps the last turns of the conversation, and writes the answer with
+  the same local model (`SLM_PROVIDER=auto`, `SLM_MODEL=mistral:7b`); built-in answers otherwise.
+- Database schema version 6: `agent_decisions.team_log` (every message between the agents) and
+  `agent_outcomes` (before/after KPIs and the Executor's report).
+
+```powershell
+ollama pull mistral:7b                         # once (about 4 GB)
+python -m pytest tests/test_team.py            # team, guardrails, fallbacks, outcomes, chat agent
+```
+
+A 7B model on a laptop CPU needs roughly 20–90 s per agent answer, so one incident can take a few
+minutes; the simulation keeps running meanwhile. A GPU makes it much faster.
 
 ## Verify the environment
 

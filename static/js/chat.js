@@ -1,4 +1,5 @@
-/* AI chat assistant: floating button on every page, answers from POST /api/chat. */
+/* AI chat agent: floating button on every page, answers from POST /api/chat.
+   Keeps the last turns of the conversation so follow-up questions work. */
 "use strict";
 
 (() => {
@@ -7,18 +8,25 @@
     "pages.energy": ["How much energy was used today?", "How accurate is the ML model?", "How much does the optimizer save?"],
     "pages.security": ["Are there any security alerts?", "What is PSI?", "What is security drift?", "Which sensors are quarantined?"],
     "pages.agent": ["What did the AI agent decide last?", "Which actions are waiting for my approval?", "What is the safety validator?"],
+    "pages.team": ["What did the three agents do last?", "Did the agents' last fix improve anything?", "What does the Planner agent do?"],
     "pages.pipeline": ["How does the data pipeline work?", "What is Kafka?", "Is the simulation running?"],
   };
   const el = (id) => document.getElementById(id);
+  const history = [];                       // [{role: "user"|"assistant", text}]
+  const TOPIC_NAMES = {power: "live power", energy: "energy & CO₂", security: "security alerts", agent: "agent decisions",
+                       team: "agent team", approvals: "approvals", accuracy: "ML accuracy", optimizer: "optimizer",
+                       zone: "zone readings", quarantine: "quarantined sensors", weather: "weather",
+                       pipeline: "data pipeline", simulation: "simulation", glossary: "glossary", help: "capabilities"};
 
-  function add(text, who, source) {
+  function add(text, who, source, topics) {
     const msg = document.createElement("div");
     msg.className = `chat-msg ${who}`;
     msg.textContent = text;
     if (source) {
       const src = document.createElement("span");
       src.className = "src";
-      src.textContent = `answered with ${source}`;
+      const used = (topics || []).filter((t) => t !== "unknown").map((t) => TOPIC_NAMES[t] || t);
+      src.textContent = `answered with ${source}` + (used.length ? ` · looked at: ${used.join(", ")}` : "");
       msg.appendChild(src);
     }
     el("chat-log").appendChild(msg);
@@ -43,11 +51,14 @@
     if (!question) return;
     add(question, "user");
     el("chat-input").value = "";
-    const typing = add(window.DASHBOARD.slmName ? "thinking…" : "looking it up…", "bot typing");
+    const typing = add(window.DASHBOARD.slmName
+      ? `${window.DASHBOARD.slmName.split(" ")[0]} is thinking… (a local model can take up to a minute)`
+      : "looking it up…", "bot typing");
     try {
-      const r = await App.postJson("/api/chat", {question, page: window.DASHBOARD.page});
+      const r = await App.postJson("/api/chat", {question, page: window.DASHBOARD.page, history: history.slice(-6)});
       typing.remove();
-      add(r.answer, "bot", r.source);
+      add(r.answer, "bot", r.source, r.topics);
+      history.push({role: "user", text: question}, {role: "assistant", text: r.answer});
       if (r.suggestions && r.suggestions.length) suggest(r.suggestions);
     } catch (e) {
       typing.remove();
@@ -65,7 +76,8 @@
   document.addEventListener("DOMContentLoaded", () => {
     if (!el("chat-open")) return;
     el("chat-mode").textContent = window.DASHBOARD.slmName
-      ? `answers from the live data, phrased by ${window.DASHBOARD.slmName}` : "answers from the live data";
+      ? `AI chat agent: picks the live data it needs, answers with ${window.DASHBOARD.slmName}`
+      : "answers from the live data";
     suggest(SUGGESTIONS[window.DASHBOARD.page] || SUGGESTIONS["pages.index"]);
     el("chat-open").addEventListener("click", () => toggle(true));
     el("chat-close").addEventListener("click", () => toggle(false));

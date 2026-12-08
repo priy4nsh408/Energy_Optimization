@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Agent Team{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/team.css') }}">{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1><i class="bi bi-people"></i> AI agent team</h1>
+  <p class="lead-sm">Three AI agents handle every security incident on their own: the <strong>Detector</strong> finds and
+    describes the problem, the <strong>Planner</strong> proposes the fix and predicts its effect, and the
+    <strong>Executor</strong> carries it out and measures whether performance improved. Pick an incident to replay how
+    they talked to each other.</p>
+</div>
+
+<details class="explain">
+  <summary>How the agents work together</summary>
+  <ol>
+    <li><strong>Security monitor → Detector:</strong> a detector raises an alert. The Detector agent investigates with
+      five tools (sensor data, energy, weather and carbon, and the anomaly and drift detectors re-run on the latest data)
+      and decides whether the problem is real.</li>
+    <li><strong>Detector → Planner:</strong> if it is real, the Detector describes it and names the sensors it no longer
+      trusts. If not, it tells the Executor that nothing needs fixing.</li>
+    <li><strong>Planner → Safety validator:</strong> the Planner chooses up to three actions (quarantine a sensor, return
+      the zone to its schedule, change a setpoint or the lights) and predicts how each one changes the readings and the
+      energy use, using estimates from the building's heat-balance model and the optimizer.</li>
+    <li><strong>Safety validator → Executor:</strong> fixed rules, not AI, approve or reject every action. No agent can
+      overrule them.</li>
+    <li><strong>Executor → Building:</strong> the Executor carries out the approved actions on the simulated building
+      and reports what it did.</li>
+    <li><strong>Executor measures:</strong> after one simulated hour it compares the zone before and after the action
+      (security alerts per hour, control commands based on suspicious readings, average power, comfort gap) and writes
+      a performance report.</li>
+  </ol>
+  <p class="mb-0 small text-muted">The agents run on a local language model through Ollama. If the model is not running
+    or answers badly, an agent uses its built-in rule-based role instead; the conversation shows which one answered.
+    Two evidence checks can only make the Detector more careful: less than a day of history, or no corroborating
+    detector result, means "not confirmed".</p>
+</details>
+
+<div class="row g-3 mb-3" id="team-kpis"></div>
+
+<div class="card mb-3">
+  <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span><i class="bi bi-diagram-2"></i> How the agents interact <span class="hint" id="team-incident-label"></span></span>
+    <div class="d-flex align-items-center gap-2">
+      <span class="chip" id="team-model" title="Model the agents run on">—</span>
+      <div class="btn-group btn-group-sm" role="group" aria-label="Replay controls">
+        <button type="button" class="btn btn-outline-primary" id="team-play"><i class="bi bi-play-fill"></i> Replay</button>
+        <button type="button" class="btn btn-outline-primary" id="team-step" title="Next message"><i class="bi bi-skip-end-fill"></i> Step</button>
+        <button type="button" class="btn btn-outline-secondary" id="team-speed" title="Replay speed">1×</button>
+      </div>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="team-scroll"><div class="team-flow" id="team-flow">
+      <svg class="team-edges" id="team-edges" viewBox="0 0 1200 440" preserveAspectRatio="none" aria-hidden="true"></svg>
+    </div></div>
+    <div class="team-caption" id="team-caption" aria-live="polite">Choose an incident below to replay the agents' conversation.</div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-12 col-xl-4">
+    <div class="card h-100"><div class="card-header d-flex justify-content-between align-items-center">
+      <span><i class="bi bi-list-task"></i> Incidents</span><span class="hint" id="team-updated">—</span></div>
+      <div class="list-group list-group-flush team-incidents" id="team-incidents">
+        <div class="list-group-item text-muted">Loading…</div></div></div>
+  </div>
+  <div class="col-12 col-xl-8">
+    <div class="card mb-3"><div class="card-header"><i class="bi bi-chat-square-text"></i> Conversation between the agents</div>
+      <div class="card-body team-transcript" id="team-transcript"><p class="text-muted mb-0">No incident selected.</p></div></div>
+    <div class="card"><div class="card-header d-flex justify-content-between align-items-center">
+      <span><i class="bi bi-graph-up-arrow"></i> Performance before vs after the Executor's actions</span>
+      <span id="team-verdict"></span></div>
+      <div class="card-body">
+        <div id="team-outcome-text" class="small mb-2 text-muted">Select an incident where actions were carried out.</div>
+        <div id="chart-team-outcome" class="chart"></div>
+      </div></div>
+  </div>
+</div>
+
+<div class="card mt-3"><div class="card-header"><i class="bi bi-speedometer"></i> Agent statistics <span class="hint">(last 200 incidents)</span></div>
+  <div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0 align-middle">
+    <thead><tr><th>Agent</th><th>Role</th><th class="text-end">Messages</th><th class="text-end">Answered by the model</th>
+      <th class="text-end">Rule-based fallbacks</th><th class="text-end">Guardrail checks</th><th class="text-end">Mean time</th></tr></thead>
+    <tbody id="team-stats"><tr><td colspan="7" class="text-muted">Loading…</td></tr></tbody></table></div></div></div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/team.js') }}"></script>{% endblock %}

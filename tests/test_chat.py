@@ -103,16 +103,20 @@ def test_slm_phrases_answers_and_falls_back():
         def __init__(self, fail):
             self.fail, self.prompts = fail, []
 
-        def generate(self, system, prompt, max_tokens=300):
-            self.prompts.append(prompt)
+        def chat(self, messages, max_tokens=300, temperature=0.2, schema=None):
+            self.prompts.append(messages[-1]["content"])
             if self.fail:
                 raise SLMError("down")
             return "The building uses about 13 kW."
 
+        def generate_json(self, system, prompt, schema, max_tokens=700):
+            return {"topics": []}
+
     slm = SLM(False)
     answer = ChatAssistant(Data(), slm).answer("How much power is the building using now?")
-    assert answer["answer"] == "The building uses about 13 kW." and answer["source"] == "small language model tiny (Ollama)"
-    assert '"total_kw": 13.2' in slm.prompts[0]                     # the SLM only sees facts from the database
-    assert ChatAssistant(Data(), SLM(False)).answer("hello")["source"] == "built-in answers"   # help needs no SLM
+    assert answer["answer"] == "The building uses about 13 kW." and answer["source"] == "tiny (Ollama)"
+    assert '"total_kw": 13.2' in slm.prompts[0]                     # the model only sees facts from the database
+    assert ChatAssistant(Data(), SLM(False)).answer("hello")["source"] == "tiny (Ollama)"   # greetings are dynamic too
+    assert ChatAssistant(Data(), SLM(False)).answer("tell me a joke")["topic"] == "unknown"  # model chose no topic
     fallback = ChatAssistant(Data(), SLM(True)).answer("How much power is the building using now?")
     assert fallback["source"] == "built-in answers" and "13.2 kW" in fallback["answer"]

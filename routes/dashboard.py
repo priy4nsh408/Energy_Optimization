@@ -11,6 +11,7 @@ bp = Blueprint("pages", __name__)
 
 PAGES = [("pages.index", "Dashboard", "speedometer2"), ("pages.energy", "Energy Analytics", "lightning-charge"),
          ("pages.security", "Security Monitoring", "shield-lock"), ("pages.agent", "Agentic AI Activity", "robot"),
+         ("pages.team", "Agent Team", "people"),
          ("pages.pipeline", "Data Pipeline", "diagram-3")]
 
 
@@ -23,6 +24,9 @@ def _render(template: str, **context):
                            max_attack_minutes=MAX_ATTACK_MINUTES, control_mode=config.SYSTEM.control_mode,
                            approval_mode=config.AGENT.approval_mode, approval_timeout_s=config.AGENT.approval_timeout_s,
                            slm_name=f"{config.SLM.model} (Ollama)" if config.SLM.enabled else None,
+                           agent_model=(f"{config.AGENT.ollama_model} (Ollama)"
+                                        if config.AGENT.resolved_provider == "ollama" else
+                                        config.AGENT.resolved_provider),
                            zones=[(z.zone_id, z.name, z.zone_type, z.floor_area_m2, z.max_occupancy)
                                   for z in default_zones()], **context)
 
@@ -45,6 +49,11 @@ def security():
 @bp.get("/agent")
 def agent():
     return _render("agent.html", active="pages.agent")
+
+
+@bp.get("/team")
+def team():
+    return _render("team.html", active="pages.team")
 
 
 @bp.get("/pipeline")

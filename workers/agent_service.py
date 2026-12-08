@@ -1,9 +1,15 @@
-"""Service: investigate security alerts with the LangGraph incident agent.
+"""Service: investigate security alerts with three cooperating AI agents.
 
 Consumes ``security_alerts`` (own consumer group, newest first). For each alert
-that passes the dispatcher (severity, cooldown, containment) the agent
-investigates with data from PostgreSQL, and every proposal goes through the
-deterministic safety validator.
+that passes the dispatcher (severity, cooldown, containment) the agent team
+(:mod:`agent.team`) handles it on its own: the **Detector** agent investigates
+and describes the problem, the **Planner** agent proposes the fix and its
+expected effect, the deterministic safety validator approves or rejects each
+action, and the **Executor** agent carries out the approved ones and later
+measures the zone's performance before vs after (:mod:`agent.outcomes`). The
+agents run on a local model served by Ollama (``AGENT_OLLAMA_MODEL``, default
+``mistral:7b``) with rule-based fallbacks; ``AGENT_LLM_PROVIDER=anthropic``
+keeps the earlier single Claude agent (:mod:`agent.graph`).
 
 * Approved control commands are published to ``optimization_commands``
   (source ``agent``, status ``approved``). They are executed only in the
@@ -20,6 +26,8 @@ deterministic safety validator.
   they never act on the same state concurrently.
 * Detectors for the investigation tools follow ``CONTROL_MODE`` /
   ``SECURITY_DETECTORS`` (the same set as ``workers.security_service``).
+* The same background thread measures due outcomes of executed actions and has
+  the Executor agent write the performance report.
 * ``AGENT_APPROVAL_MODE=manual``: actions that pass the safety validator wait
   for an operator (:class:`agent.approval.ApprovalGate`), with a plain-language
   explanation (template, or a small language model with ``SLM_PROVIDER``).
@@ -48,12 +56,14 @@ from agent.explainer import ActionExplainer
 from agent.graph import IncidentAgent
 from agent.isolation import SensorIsolationRegistry
 from agent.llm import create_llm
+from agent.outcomes import OutcomeTracker, PostgresOutcomeStore
 from agent.recorder import CompositeRecorder, JsonlRecorder, KafkaActionRecorder, PostgresRecorder
 from agent.recovery import RecoveryPolicy
 from agent.safety import SafetyValidator
-from agent.slm import create_slm
+from agent.slm import OllamaSLM, create_slm
+from agent.team import IncidentTeam
 from agent.tools import AgentToolbox
-from config import ConfigurationError, get_config
+from config import ConfigurationError, SLMSettings, get_config
 from database.db import Database, DatabaseUnavailableError
 from optimization.hvac_optimizer import building_models
 from optimization.optimizer import ZoneOptimizer
@@ -129,10 +139,12 @@ class RecoveryLoop:
     """
 
     def __init__(self, recovery: RecoveryPolicy, data: PostgresDataSource, recorder, lock: threading.Lock,
-                 logger, interval_s: float, gate: ApprovalGate | None = None) -> None:
+                 logger, interval_s: float, gate: ApprovalGate | None = None,
+                 outcomes: OutcomeTracker | None = None) -> None:
         self.recovery, self.data, self.recorder, self.lock = recovery, data, recorder, lock
-        self.logger, self.interval_s, self.gate = logger, interval_s, gate
+        self.logger, self.interval_s, self.gate, self.outcomes = logger, interval_s, gate, outcomes
         self.restored = 0
+        self.measured = 0
 
     def run_once(self) -> int:
         if self.gate is not None:
@@ -150,6 +162,9 @@ class RecoveryLoop:
             self.logger.info("Recovery action", extra={"zone_id": action.zone_id, "status": action.status,
                                                        "sensor": action.parameters.get("sensor")})
         self.restored += sum(a.status == "executed" for a in actions)
+        if self.outcomes is not None:
+            # Outside the lock: the Executor agent's report can take a while with a local model.
+            self.measured += len(self.outcomes.check(now))
         return len(actions)
 
     def run(self, stop_event: threading.Event) -> None:
@@ -204,7 +219,6 @@ def main(argv: list[str] | None = None, stop_event: threading.Event | None = Non
     toolbox = AgentToolbox(data, isolation, validator, ZoneOptimizer(config.OPTIMIZATION, models), security_models)
     recorder = CompositeRecorder(JsonlRecorder(settings.audit_log), PostgresRecorder(database),
                                  KafkaActionRecorder(producer, AGENT_ACTIONS))
-    llm = create_llm(settings)
     action_recorder = CompositeRecorder(PostgresRecorder(database), KafkaActionRecorder(producer, AGENT_ACTIONS))
     gateway = KafkaCommandGateway(producer, isolation, OPTIMIZATION_COMMANDS)
     gate = None
@@ -215,13 +229,28 @@ def main(argv: list[str] | None = None, stop_event: threading.Event | None = Non
         logger.info("Operator approval required for agent actions", extra={
             "timeout_s": settings.approval_timeout_s, "waiting_restored": waiting,
             "explanations": f"SLM {config.SLM.model}" if config.SLM.enabled else "template"})
-    agent = IncidentAgent(llm=llm, toolbox=toolbox, data=data, isolation=isolation, validator=validator,
-                          gateway=gate or gateway, recorder=recorder, max_iterations=settings.max_iterations)
+    outcomes = None
+    if settings.uses_team:
+        model = None
+        if settings.resolved_provider == "ollama":
+            model = OllamaSLM(SLMSettings(provider="ollama", base_url=settings.ollama_url,
+                                          model=settings.ollama_model, timeout_s=settings.ollama_timeout_s))
+            ok, detail = model.available()
+            (logger.info if ok else logger.warning)("Agent team model", extra={
+                "detail": detail, "fallback": None if ok else "rule-based roles until Ollama answers"})
+        outcomes = OutcomeTracker(data, PostgresOutcomeStore(database), isolation,
+                                  settle_s=settings.outcome_settle_s, window_s=settings.outcome_window_s)
+        agent = IncidentTeam(llm=model, toolbox=toolbox, data=data, isolation=isolation, validator=validator,
+                             gateway=gate or gateway, recorder=recorder, outcomes=outcomes)
+    else:
+        agent = IncidentAgent(llm=create_llm(settings), toolbox=toolbox, data=data, isolation=isolation,
+                              validator=validator, gateway=gate or gateway, recorder=recorder,
+                              max_iterations=settings.max_iterations)
     lock = threading.Lock()
     handler = AgentHandler(agent, IncidentDispatcher(settings, isolation), logger, lock)
     recovery = RecoveryLoop(RecoveryPolicy(data, isolation, validator,
                                            KafkaCommandGateway(producer, isolation, OPTIMIZATION_COMMANDS)),
-                            data, action_recorder, lock, logger, config.SYSTEM.recovery_interval_s, gate)
+                            data, action_recorder, lock, logger, config.SYSTEM.recovery_interval_s, gate, outcomes)
     recovery_thread = threading.Thread(target=recovery.run, args=(stop_event,), name="recovery", daemon=True)
     recovery_thread.start()
     decisions_consumer = decisions_thread = None
@@ -235,7 +264,10 @@ def main(argv: list[str] | None = None, stop_event: threading.Event | None = Non
     consumer = JsonConsumer(config.KAFKA, SERVICE, [SECURITY_ALERTS],
                             auto_offset_reset="earliest" if args.from_beginning else "latest")
     logger.info("Agent service started", extra={
-        "provider": llm.provider, "model": llm.model, "min_severity": settings.min_alert_severity,
+        "provider": agent.provider if settings.uses_team else agent.llm.provider,
+        "model": agent.model if settings.uses_team else agent.llm.model,
+        "architecture": "Detector + Planner + Executor agents" if settings.uses_team else "single agent",
+        "min_severity": settings.min_alert_severity,
         "approval": settings.approval_mode,
         "detectors": security_models.metadata.get("version") if security_models else None,
         "detector_set": config.SYSTEM.detector_set, "isolated_sensors_restored": restored})
@@ -255,7 +287,8 @@ def main(argv: list[str] | None = None, stop_event: threading.Event | None = Non
         consumer.close()
         producer.close()
         database.close()
-        logger.info("Agent service stopped", extra={**handler.stats, "restored": recovery.restored})
+        logger.info("Agent service stopped", extra={**handler.stats, "restored": recovery.restored,
+                                                    "outcomes_measured": recovery.measured})
     return 0
 
 
