@@ -251,7 +251,10 @@ class IncidentTeam:
                                  "duration_ms": round((time.perf_counter() - started) * 1000, 1)})
             anomaly, drift = results.get("run_anomaly_detection", {}), results.get("run_drift_analysis", {})
             self._message(log, "detector", "tools", "investigation", "Investigated with 5 tools",
-                          f"Re-ran the detectors on the last 2 h: {anomaly.get('flagged', 0)} of "
+                          f"Re-ran the detectors on the 2 h around the alert"
+                          + (f" (investigated {anomaly['investigated_minutes_after_alert']} simulated min after it)"
+                             if anomaly.get("investigated_minutes_after_alert") else "")
+                          + f": {anomaly.get('flagged', 0)} of "
                           f"{anomaly.get('readings_evaluated', 0)} readings flagged; security drift in "
                           f"{(drift.get('security_drift') or {}).get('windows_with_drift', 0)} windows; "
                           f"{anomaly.get('history_hours', '?')} h of history.",
@@ -268,7 +271,8 @@ class IncidentTeam:
             "alert": {k: alert.get(k) for k in ("alert_id", "zone_id", "detected_at", "severity", "detector")}
                      | {"classification": _classification(alert),
                         "description": str(alert.get("description", ""))[:300]},
-            "re_run_point_detectors_last_2h": {k: anomaly.get(k) for k in (
+            "re_run_point_detectors_around_the_alert": {k: anomaly.get(k) for k in (
+                "window", "alert_time", "investigated_minutes_after_alert",
                 "history_hours", "readings_evaluated", "flagged", "flagged_by_type", "rules_triggered",
                 "max_isolation_forest_score", "isolation_forest_threshold", "error")},
             "re_run_drift_detectors_24h": {k: drift.get(k) for k in ("security_drift", "data_drift", "error")},

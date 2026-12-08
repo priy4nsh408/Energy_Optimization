@@ -219,6 +219,34 @@ def test_restarted_simulation_is_not_a_replay(models):
     assert "timestamp_regression" not in rules
 
 
+def test_agent_reruns_detectors_around_the_alert_not_on_the_newest_readings(models):
+    """A slow agent can reach an alert hours (simulated) later, when the attack is over."""
+    from agent.data import InMemoryDataSource
+    from agent.isolation import SensorIsolationRegistry
+    from agent.safety import SafetyValidator
+    from agent.tools import AgentToolbox, IncidentContext
+    from config import AgentSettings, OptimizationSettings
+    from optimization.hvac_optimizer import building_models
+    from optimization.optimizer import ZoneOptimizer
+
+    t0 = EVAL_START + timedelta(days=1, hours=10)
+    injector = AttackInjector([AttackScenario("temperature_spoofing", "Z1", t0, t0 + timedelta(hours=1),
+                                              {"offset_c": 4.0})])
+    data = InMemoryDataSource(max_events_per_zone=5000)
+    for event in events(1.75):                                    # the attack, then 5 more hours
+        data.add_event(injector.apply(event))
+    isolation, zone_models = SensorIsolationRegistry(), building_models()
+    toolbox = AgentToolbox(data, isolation, SafetyValidator(AgentSettings(), OptimizationSettings(), zone_models,
+                                                            isolation),
+                           ZoneOptimizer(OptimizationSettings(), zone_models), models)
+    args = {"zone_id": "Z1", "minutes": 120}
+    late = toolbox.run_anomaly_detection(args, IncidentContext("d", {"zone_id": "Z1", "detected_at": t0.isoformat()}))
+    assert late["flagged_by_type"].get("temperature_spoofing", 0) >= 2
+    assert late["investigated_minutes_after_alert"] >= 300 and late["alert_time"] == t0.isoformat()
+    newest = toolbox.run_anomaly_detection(args, IncidentContext("d", {"zone_id": "Z1"}))     # no alert time
+    assert newest["flagged_by_type"].get("temperature_spoofing", 0) == 0
+
+
 def test_classification_priorities():
     replay = RuleHit("replayed_values", "replay", "")
     temp = RuleHit("temperature_rate", "temperature_spoofing", "")
