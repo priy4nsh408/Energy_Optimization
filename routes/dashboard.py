@@ -23,6 +23,7 @@ def _render(template: str, **context):
                            building_id=config.SIMULATOR.building_id, attack_parameters=attack_parameters,
                            max_attack_minutes=MAX_ATTACK_MINUTES, control_mode=config.SYSTEM.control_mode,
                            approval_mode=config.AGENT.approval_mode, approval_timeout_s=config.AGENT.approval_timeout_s,
+                           recovery_quiet_s=config.SYSTEM.recovery_quiet_s,
                            slm_name=f"{config.SLM.model} (Ollama)" if config.SLM.enabled else None,
                            agent_model=(f"{config.AGENT.ollama_model} (Ollama)"
                                         if config.AGENT.resolved_provider == "ollama" else

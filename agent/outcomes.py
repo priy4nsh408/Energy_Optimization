@@ -36,6 +36,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
+from agent.actions import ALERT_SENSORS
+
 logger = logging.getLogger(__name__)
 
 KPI_DIRECTIONS = {"suspicious_readings_used_per_hour": "lower", "suspicious_control_commands": "lower",
@@ -47,9 +49,7 @@ KPI_LABELS = {"suspicious_readings_used_per_hour": "suspicious readings still us
               "alerts_per_hour": "detector alerts per hour (attack activity)", "mean_occupancy": "average people",
               "mean_outdoor_c": "outdoor temperature (°C)", "readings": "readings"}
 NOT_ATTACKS = ("data_drift",)
-# Sensors an alert type implicates (agent.llm.PLAYBOOK); an alert on a quarantined sensor is no longer "used".
-ALERT_SENSORS = {"temperature_spoofing": ("temperature",), "occupancy_manipulation": ("occupancy",),
-                 "replay": ("temperature", "occupancy"), "abnormal_power": ("power_meter",)}
+# An alert on a quarantined sensor is no longer "used" (sensors per alert type: agent.actions.ALERT_SENSORS).
 COMPARABLE_OCCUPANCY = 0.25          # power is judged only if mean occupancy differs by less than this share
 COMPARABLE_OUTDOOR_C = 2.0           # ... and outdoor temperature by less than this
 

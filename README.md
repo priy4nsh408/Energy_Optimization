@@ -1275,6 +1275,10 @@ that work on their own, without an API key:
   a sensor does not stop an attacker, it stops the system trusting the sensor. The Executor
   writes the performance report. It is a before/after comparison in one zone, not a controlled
   experiment, and the reports say so.
+- **Trusted again automatically.** A quarantined sensor is restored once readings keep arriving
+  and no alert concerning *that* sensor was raised for `AGENT_RECOVERY_QUIET_S` (default 30
+  simulated minutes); alerts about other sensors do not hold it back. The safety validator applies
+  the same rule, and the dashboard's zone cards show the time left.
 - **Autonomy.** With `AGENT_APPROVAL_MODE=auto` the agents act on their own; every action still
   passes the safety validator. `manual` adds operator approval.
 - **Agent Team page** (`/team`): an animated diagram replays each incident message by message

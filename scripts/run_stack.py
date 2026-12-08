@@ -93,6 +93,32 @@ def continue_after_stored_data(step_s: float) -> str:
     return start.isoformat()
 
 
+def earlier_stack_running() -> float | None:
+    """Heartbeat age (s) of a simulation manager that is still alive from an earlier start, or None.
+
+    Such leftover services (e.g. after the start window was closed without Ctrl+C) make the new
+    simulation manager refuse to start and keep an old dashboard on the port.
+    """
+    try:
+        from config import get_config
+        from database.db import Database
+        from workers.simulation_manager import _live_manager
+
+        config = get_config()
+        database = Database(config.DATABASE, name="run_stack")
+        database.open(timeout_s=10)
+        try:
+            return _live_manager(database, config.SIMULATOR.building_id)
+        finally:
+            database.close()
+    except Exception:  # noqa: BLE001 - preflight reports database problems
+        return None
+
+
+def _stop_on_terminate(signum, frame) -> None:
+    raise KeyboardInterrupt                                  # stop the services in the finally block
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     names = [n.strip() for n in args.only.split(",")] if args.only else list(SERVICES)
@@ -112,6 +138,13 @@ def main(argv: list[str] | None = None) -> int:
         if subprocess.run([sys.executable, "-m", "scripts.preflight"], cwd=BASE_DIR, env=env).returncode != 0:
             print("Preflight failed: fix the problems above (or run python -m scripts.bootstrap).", file=sys.stderr)
             return 2
+    heartbeat = earlier_stack_running()
+    if heartbeat is not None and "simulation_manager" in names:
+        print(f"\nServices from an earlier start are still running (simulation manager heartbeat {heartbeat:.0f} s "
+              "ago). A second copy would not start the simulation.\nStop them first: press Ctrl+C in the earlier "
+              "start window, or run scripts\\windows\\stop.ps1 -KeepDocker (stops all project Python services), "
+              "then start again.", file=sys.stderr)
+        return 2
     start = args.start or continue_after_stored_data(args.interval * args.speed)
     simulation = ["--start", start, "--interval", str(args.interval), "--speed", str(args.speed),
                   "--seed", str(args.seed), *(["--autostart"] if args.autostart else [])]
@@ -121,6 +154,10 @@ def main(argv: list[str] | None = None) -> int:
         commands["dashboard"] = [sys.executable, "app.py"]
 
     supervisor = Supervisor(commands, env, log_dir, max_restarts=args.max_restarts)
+    # Terminated (or the Windows console closed) -> stop the services instead of leaving them running.
+    signal.signal(signal.SIGTERM, _stop_on_terminate)
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, _stop_on_terminate)
     try:
         supervisor.start_all()
         if "dashboard" in commands:

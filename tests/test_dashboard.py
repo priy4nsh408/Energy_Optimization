@@ -408,6 +408,9 @@ def test_dashboard_data_on_postgres(db, tmp_path):
     assert status["counts"]["open_alerts"] == 1 and status["counts"]["simulated_attacks"] == 1
     live = {r["zone_id"]: r for r in data.live_readings()}
     assert set(live) == {"Z1", "Z2", "Z3", "Z4", "Z5"} and live["Z1"]["isolated_sensors"] == ["temperature"]
+    # countdown data: the latest alert that concerns the quarantined sensor
+    [isolation] = live["Z1"]["isolations"]
+    assert isolation["sensor"] == "temperature" and isolation["last_alert_at"].startswith(events[-1]["timestamp"][:16])
     power = data.power_timeseries(hours=0.5)["zones"]
     assert len(power["Z1"]["t"]) == 6                                       # last 30 minutes
     assert data.readings_since(None) and not data.readings_since(data.readings_since(None)[-1]["ingested_at"])

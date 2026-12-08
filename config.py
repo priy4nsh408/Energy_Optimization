@@ -645,6 +645,7 @@ class SystemSettings:
     security_detectors: str = "auto"
     security_detector_version: str | None = None
     recovery_interval_s: float = 30.0          # agent service: how often isolated sensors are re-checked
+    recovery_quiet_s: float = 1800.0           # simulated seconds without alerts on a sensor before it is trusted again
 
     def __post_init__(self) -> None:
         if self.control_mode not in self.CONTROL_MODES:
@@ -669,6 +670,7 @@ class SystemSettings:
             security_detectors=_get_str("SECURITY_DETECTORS", "auto").lower(),
             security_detector_version=_get_str("SECURITY_DETECTOR_VERSION", "") or None,
             recovery_interval_s=_get_float("AGENT_RECOVERY_INTERVAL_S", 30.0, minimum=1, maximum=3600),
+            recovery_quiet_s=_get_float("AGENT_RECOVERY_QUIET_S", 1800.0, minimum=300, maximum=86400),
         )
 
 

@@ -26,6 +26,20 @@ SENSOR_FIELDS: dict[str, tuple[str, ...]] = {
     "power_meter": ("hvac_power_kw", "lighting_power_kw", "appliance_power_kw", "total_power_kw", "energy_kwh"),
 }
 SENSORS = tuple(SENSOR_FIELDS)
+# Sensors each alert type implicates. Alert types not listed (gradual manipulation, unknown
+# anomalies) can implicate any sensor of the zone.
+ALERT_SENSORS: dict[str, tuple[str, ...]] = {
+    "temperature_spoofing": ("temperature",), "occupancy_manipulation": ("occupancy",),
+    "replay": ("temperature", "occupancy"), "abnormal_power": ("power_meter",)}
+
+
+def alert_implicates(alert: dict[str, Any], sensor: str) -> bool:
+    """Does this alert cast doubt on ``sensor``? (data drift never does: it is not an attack)"""
+    classification = str((alert.get("details") or {}).get("classification") or alert.get("classification")
+                         or alert.get("alert_type") or "")
+    if classification == "data_drift":
+        return False
+    return sensor in ALERT_SENSORS.get(classification, (sensor,))
 
 _NAMESPACE = uuid.UUID("0f8a3c55-2b7e-4d1a-9c64-8e5b2f7d1a90")
 

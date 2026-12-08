@@ -57,6 +57,24 @@ class TestRecoveryPolicy:
         drift["detected_at"] = now.isoformat()
         assert policy.check(now)[0].status == "executed"
 
+    def test_alerts_about_other_sensors_do_not_block_recovery(self):
+        b, policy, now = self.setup(alert_minutes_ago=None)
+        power = b.alert(classification="abnormal_power")          # concerns the power meter only
+        power["detected_at"] = (now - timedelta(minutes=5)).isoformat()
+        assert policy.check(now)[0].status == "executed"
+
+    def test_alerts_about_this_sensor_or_any_sensor_block_recovery(self):
+        for classification in ("temperature_spoofing", "gradual_manipulation"):
+            b, policy, now = self.setup(alert_minutes_ago=None)
+            alert = b.alert(classification=classification)
+            alert["detected_at"] = (now - timedelta(minutes=5)).isoformat()
+            assert policy.check(now) == [], classification
+
+    def test_needs_readings_to_keep_arriving(self):
+        b, policy, now = self.setup(alert_minutes_ago=None)
+        b.data._events["Z1"].clear()                              # no readings in the quiet period
+        assert policy.check(now) == [] and b.isolation.is_isolated("Z1", "temperature")
+
     def test_does_not_restore_a_fresh_isolation(self):
         b = Building(hours=1)
         now = b.data.now()
