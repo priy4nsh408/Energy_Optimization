@@ -1290,6 +1290,12 @@ that work on their own, without an API key:
   the same local model (`SLM_PROVIDER=auto`, `SLM_MODEL=mistral:7b`); built-in answers otherwise.
 - Database schema version 6: `agent_decisions.team_log` (every message between the agents) and
   `agent_outcomes` (before/after KPIs and the Executor's report).
+- **Workload** (Agent Team page, `GET /api/agent/workload?minutes=60`, and the chat: "How busy are
+  the agents?"): per agent the messages and work rate per hour, average and slowest answer time and
+  busy share of the hour (from the stored conversation); for the team the incidents handled vs
+  alerts arriving, time per incident, capacity and share used; and the live load from the agent
+  service (alerts waiting, incident in progress), which it writes to `service_status` every 5 s
+  (schema version 7).
 
 ```powershell
 ollama pull mistral:7b                         # once (about 4 GB)

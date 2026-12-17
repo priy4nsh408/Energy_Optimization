@@ -29,6 +29,13 @@ def team():
                    architecture="team" if config.uses_team else "single")
 
 
+@bp.get("/workload")
+@json_endpoint
+def workload():
+    """Work rate of each agent and the load waiting for them (``minutes``: window, default 60)."""
+    return jsonify(data().agent_workload(request.args.get("minutes", 60)))
+
+
 @bp.get("/actions")
 @json_endpoint
 def actions():

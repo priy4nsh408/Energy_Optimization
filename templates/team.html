@@ -77,6 +77,21 @@
   </div>
 </div>
 
+<div class="card mt-3"><div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <span><i class="bi bi-activity"></i> Workload <span class="hint">(last hour, wall-clock time)</span></span>
+  <span class="hint" id="workload-updated">—</span></div>
+  <div class="card-body">
+    <div class="row g-3 mb-2" id="workload-summary"></div>
+    <div class="table-responsive"><table class="table table-sm mb-0 align-middle">
+      <thead><tr><th>Agent</th><th class="text-end">Messages</th><th class="text-end">Work rate</th>
+        <th class="text-end">Average time</th><th class="text-end">Slowest</th><th style="min-width:180px">Busy (share of the hour)</th>
+        <th class="text-end">Fallbacks</th></tr></thead>
+      <tbody id="workload-agents"><tr><td colspan="7" class="text-muted">Loading…</td></tr></tbody></table></div>
+    <p class="small text-muted mt-2 mb-0">Work rate = messages per hour. Busy = time spent answering (model or tools) as a
+      share of the hour; the agents of one incident work one after another. Capacity = incidents per hour the team can
+      handle at its average incident time; above 100 % used, alerts wait or are replaced by newer ones.</p>
+  </div></div>
+
 <div class="card mt-3"><div class="card-header"><i class="bi bi-speedometer"></i> Agent statistics <span class="hint">(last 200 incidents)</span></div>
   <div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0 align-middle">
     <thead><tr><th>Agent</th><th>Role</th><th class="text-end">Messages</th><th class="text-end">Answered by the model</th>

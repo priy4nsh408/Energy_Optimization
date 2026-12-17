@@ -366,3 +366,16 @@ CREATE TABLE IF NOT EXISTS agent_outcomes (
 CREATE INDEX IF NOT EXISTS ix_agent_outcomes_due ON agent_outcomes (status, due_at);
 
 INSERT INTO schema_version (version) VALUES (6) ON CONFLICT DO NOTHING;
+
+-- ==========================================================================
+-- Version 7: live status of long-running services (agent workload on the dashboard)
+-- ==========================================================================
+-- One row per service, rewritten every few seconds: e.g. the agent service's waiting alerts,
+-- the incident in progress and its counters. Wall-clock time.
+CREATE TABLE IF NOT EXISTS service_status (
+    service     TEXT PRIMARY KEY,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    status      JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+
+INSERT INTO schema_version (version) VALUES (7) ON CONFLICT DO NOTHING;

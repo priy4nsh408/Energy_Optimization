@@ -369,6 +369,39 @@
     }
   }
 
+  // -- workload ---------------------------------------------------------------------
+  async function loadWorkload() {
+    const w = await api("/api/agent/workload?minutes=60");
+    const s = w.service || {};
+    const waiting = s.waiting || [];
+    const pct = w.utilisation_pct;
+    const tone = pct == null ? "text-muted" : pct >= 100 ? "text-danger" : pct >= 70 ? "text-warning" : "text-success";
+    const box = (label, value, sub, cls = "") => `<div class="col-6 col-lg-3"><div class="border rounded-3 p-2 h-100">
+      <div class="small text-muted">${label}</div><div class="fs-5 fw-bold ${cls}">${value}</div><div class="small text-muted">${sub}</div></div></div>`;
+    document.getElementById("workload-summary").innerHTML =
+      box("Incidents handled", `${w.incidents_per_hour}/h`, `${w.incidents} in the window; ${w.alerts_per_hour} alerts/h arrived`) +
+      box("Time per incident", w.mean_incident_s != null ? `${w.mean_incident_s} s` : "—",
+          w.capacity_per_hour ? `capacity about ${w.capacity_per_hour} incidents/h` : "no incident yet") +
+      box("Capacity used", pct != null ? `${pct} %` : "—", pct >= 100 ? "the agents cannot keep up" : "share of what the team can do", tone) +
+      box("Waiting now", s.online ? waiting.length : "—",
+          !s.online ? "agent service not reporting" : s.current
+            ? `working on ${escapeHtml(s.current.zone_id || "building")} ${escapeHtml(Glossary.classification(s.current.classification).label)}`
+            : "idle" + (waiting.length ? ` · next: ${escapeHtml(waiting.map((x) => x.zone_id || "building").join(", "))}` : ""));
+    const rows = ["detector", "planner", "safety", "executor"].map((key) => {
+      const a = (w.agents || {})[key] || {messages: 0, per_hour: 0, busy_pct: 0, fallbacks: 0};
+      const n = NODES[key];
+      return `<tr><td><i class="bi bi-${n.icon}" style="color:${n.color}"></i> ${n.name}</td>
+        <td class="text-end">${a.messages}</td><td class="text-end">${a.per_hour}/h</td>
+        <td class="text-end">${a.mean_s != null ? `${a.mean_s} s` : "—"}</td><td class="text-end">${a.slowest_s != null ? `${a.slowest_s} s` : "—"}</td>
+        <td><div class="d-flex align-items-center gap-2"><div class="flex-grow-1" style="height:8px;background:#eef2f7;border-radius:4px">
+          <div style="height:8px;width:${Math.min(100, a.busy_pct)}%;background:${n.color};border-radius:4px"></div></div>
+          <span class="small">${a.busy_pct} %</span></div></td>
+        <td class="text-end">${a.fallbacks}</td></tr>`;
+    }).join("");
+    document.getElementById("workload-agents").innerHTML = rows;
+    document.getElementById("workload-updated").textContent = s.online ? "agent service live" : "agent service not reporting";
+  }
+
   async function load(autoplayNew = false) {
     const r = await api("/api/agent/team?limit=25");
     const newest = r.incidents[0];
@@ -397,5 +430,7 @@
       `<div class="list-group-item text-danger">${escapeHtml(e.message)}</div>`; });
     App.on("decisions", () => load(true).catch(() => {}));
     setInterval(() => load().catch(() => {}), 30000);     // outcomes are measured in the background
+    loadWorkload().catch(() => {});
+    setInterval(() => loadWorkload().catch(() => {}), 10000);
   });
 })();

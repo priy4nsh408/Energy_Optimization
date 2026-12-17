@@ -45,6 +45,9 @@ import argparse
 import sys
 import threading
 from collections import Counter, OrderedDict
+from datetime import datetime, timezone
+
+from psycopg.types.json import Jsonb
 
 from confluent_kafka import KafkaException
 
@@ -115,6 +118,12 @@ class IncidentQueue:
         with self._cond:
             return len(self._pending)
 
+    def snapshot(self) -> list[dict]:
+        """The waiting alerts, oldest place in line first (for the workload view)."""
+        with self._cond:
+            return [{"zone_id": zone, "classification": kind, "detected_at": alert.get("detected_at")}
+                    for (zone, kind), alert in self._pending.items()]
+
 
 class AgentHandler:
     def __init__(self, agent: IncidentAgent, dispatcher: IncidentDispatcher, logger,
@@ -123,6 +132,7 @@ class AgentHandler:
         self.lock = lock or threading.Lock()
         self.queue = queue
         self.stats: Counter[str] = Counter()
+        self.current: dict | None = None            # the incident in progress (for the workload view)
 
     def __call__(self, message: ConsumedMessage) -> None:
         alert = message.value
@@ -148,20 +158,60 @@ class AgentHandler:
                 self.logger.exception("Incident handling failed", extra={"alert_id": alert.get("alert_id")})
 
     def handle(self, alert: dict) -> None:
+        stale = self.dispatcher.is_stale(alert, self.agent.data.now())
+        if stale:
+            self.stats["stale"] += 1
+            self.logger.debug("Alert not investigated", extra={"alert_id": alert["alert_id"], "reason": stale})
+            return
         investigate, why = self.dispatcher.should_investigate(alert)
         if not investigate:
             self.stats["skipped"] += 1
             self.logger.debug("Alert not investigated", extra={"alert_id": alert["alert_id"], "reason": why})
             return
-        with self.lock:
-            decision = self.agent.run(alert)
-            self.dispatcher.remember(alert, decision)
+        self.current = {"zone_id": alert.get("zone_id"), "classification": IncidentQueue.key(alert)[1],
+                        "detected_at": alert.get("detected_at"),
+                        "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        try:
+            with self.lock:
+                decision = self.agent.run(alert)
+                self.dispatcher.remember(alert, decision)
+        finally:
+            self.current = None
         self.stats["investigated"] += 1
         self.logger.info("Incident handled", extra={
             "waiting": len(self.queue) if self.queue is not None else 0,
             "alert_id": alert["alert_id"], "zone_id": alert.get("zone_id"), "provider": decision.llm_provider,
             "likely_cause": decision.likely_cause, "confidence": decision.confidence,
             "outcome": decision.outcome, "errors": decision.errors})
+
+
+class StatusWriter:
+    """Writes the agent service's load to ``service_status`` every ``interval_s`` (wall clock)."""
+
+    SERVICE = "agent_service"
+
+    def __init__(self, database, handler: AgentHandler, logger, interval_s: float = 5.0) -> None:
+        self.db, self.handler, self.logger, self.interval_s = database, handler, logger, interval_s
+        self.started_at = datetime.now(timezone.utc)
+
+    def status(self) -> dict:
+        queue = self.handler.queue
+        return {"started_at": self.started_at.isoformat(timespec="seconds"),
+                "current": self.handler.current, "waiting": queue.snapshot() if queue else [],
+                "superseded": queue.replaced if queue else 0, "counts": dict(self.handler.stats)}
+
+    def write(self) -> None:
+        with self.db.transaction() as conn:
+            conn.execute("INSERT INTO service_status (service, updated_at, status) VALUES (%s, now(), %s) "
+                         "ON CONFLICT (service) DO UPDATE SET updated_at = now(), status = EXCLUDED.status",
+                         (self.SERVICE, Jsonb(self.status())))
+
+    def run(self, stop_event: threading.Event) -> None:
+        while not stop_event.wait(self.interval_s):
+            try:
+                self.write()
+            except Exception:  # noqa: BLE001 - a missed status update must not stop the service
+                self.logger.debug("Could not store the agent service status", exc_info=True)
 
 
 class OperatorDecisionHandler:
@@ -306,6 +356,9 @@ def main(argv: list[str] | None = None, stop_event: threading.Event | None = Non
     handler = AgentHandler(agent, IncidentDispatcher(settings, isolation), logger, lock, IncidentQueue())
     incident_thread = threading.Thread(target=handler.run_queue, args=(stop_event,), name="incidents", daemon=True)
     incident_thread.start()
+    status_thread = threading.Thread(target=StatusWriter(database, handler, logger).run, args=(stop_event,),
+                                     name="status", daemon=True)
+    status_thread.start()
     recovery = RecoveryLoop(RecoveryPolicy(data, isolation, validator,
                                            KafkaCommandGateway(producer, isolation, OPTIMIZATION_COMMANDS),
                                            quiet_s=config.SYSTEM.recovery_quiet_s),
