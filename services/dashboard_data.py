@@ -319,6 +319,65 @@ class DashboardData:
             incidents.append({**row, "outcome_report": outcome if outcome["status"] else None})
         return {"incidents": incidents, "stats": stats}
 
+    def agent_workload(self, minutes: Any = 60) -> dict[str, Any]:
+        """Work rate and load of each agent over the last ``minutes`` of wall-clock time.
+
+        Work rate comes from the stored conversation (every message has its time and, for model and tool
+        work, how long it took); load from the agent service's live status (alerts waiting, incident in
+        progress). Busy % = share of the window the agent spent working; the agents of one incident work
+        one after another, so their shares add up to at most about 100 %.
+        """
+        try:
+            window = min(max(float(minutes), 5.0), 24 * 60.0)
+        except (TypeError, ValueError):
+            window = 60.0
+        rows = self._rows("""
+            SELECT finished_at, team_log FROM agent_decisions
+            WHERE finished_at > now() - %s * interval '1 minute' AND jsonb_array_length(team_log) > 0
+            ORDER BY finished_at""", (window,))
+        hours = window / 60
+        agents: dict[str, dict[str, Any]] = {}
+        per_incident = []
+        for row in rows:
+            total = 0
+            for m in row["team_log"]:
+                a = agents.setdefault(m.get("agent", "?"), {"messages": 0, "model_answers": 0, "fallbacks": 0,
+                                                            "durations_ms": []})
+                a["messages"] += 1
+                a["model_answers"] += m.get("provider") == "ollama"
+                a["fallbacks"] += bool(m.get("fallback"))
+                if m.get("duration_ms") is not None:
+                    a["durations_ms"].append(float(m["duration_ms"]))
+                    total += float(m["duration_ms"])
+            per_incident.append(total)
+        for a in agents.values():
+            d = sorted(a.pop("durations_ms"))
+            a["per_hour"] = round(a["messages"] / hours, 1)
+            a["mean_s"] = round(sum(d) / len(d) / 1000, 1) if d else None
+            a["slowest_s"] = round(d[-1] / 1000, 1) if d else None
+            a["busy_pct"] = round(100 * sum(d) / (window * 60_000), 1)
+        alerts = self._one("SELECT count(*) AS n FROM security_alerts WHERE updated_at > now() - %s * interval "
+                           "'1 minute'", (window,)) or {"n": 0}
+        status = self._one("""SELECT updated_at, status, extract(epoch FROM now() - updated_at) AS age_s
+                              FROM service_status WHERE service = 'agent_service'""")
+        live = status if status and float(status["age_s"]) < 30 else None
+        mean_incident_s = sum(per_incident) / len(per_incident) / 1000 if per_incident else None
+        capacity = round(3600 / mean_incident_s, 1) if mean_incident_s else None    # None: no incident or no timing
+        incidents_per_hour = round(len(rows) / hours, 1)
+        return {
+            "window_minutes": window, "incidents": len(rows), "incidents_per_hour": incidents_per_hour,
+            "alerts_per_hour": round(alerts["n"] / hours, 1),
+            "mean_incident_s": round(mean_incident_s, 1) if mean_incident_s is not None else None,
+            "capacity_per_hour": capacity,
+            "utilisation_pct": round(100 * incidents_per_hour / capacity, 1) if capacity else None,
+            "agents": agents,
+            "service": {"online": live is not None, "age_s": round(float(status["age_s"]), 1) if status else None,
+                        "current": (live or {}).get("status", {}).get("current"),
+                        "waiting": (live or {}).get("status", {}).get("waiting", []),
+                        "superseded": (live or {}).get("status", {}).get("superseded"),
+                        "counts": (live or {}).get("status", {}).get("counts", {})},
+        }
+
     def actions(self, limit: Any = 100, source: str | None = None) -> list[dict[str, Any]]:
         return self._rows("""
             SELECT action_id, zone_id, created_at, updated_at, source, action_type, parameters, status, reason,

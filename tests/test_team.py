@@ -387,3 +387,47 @@ def test_detector_sees_the_rule_based_cross_check(tmp_path):
     facts = json.loads(prompt.split("Facts (JSON):\n", 1)[1])
     assert facts["rule_based_check"]["confirmed"] is True
     assert facts["rule_based_check"]["evidence"].startswith("9 re-run readings of this type")
+
+
+# --------------------------------------------------------------------------- workload
+def test_agent_workload_from_the_conversation_and_the_service_status(db, tmp_path):
+    from services.dashboard_data import DashboardData
+    from workers.agent_service import AgentHandler, IncidentQueue, StatusWriter
+
+    b = Building()
+    stub_detectors(b, CONFIRMING)
+    team = IncidentTeam(llm=FakeModel(DETECTED, PLAN), toolbox=b.toolbox, data=b.data, isolation=b.isolation,
+                        validator=b.validator, gateway=SimulatorGateway(b.simulator, b.isolation),
+                        recorder=CompositeRecorder(PostgresRecorder(db)))
+    team.run(b.alert())
+    team.run(b.alert("Z4"))
+    queue = IncidentQueue()
+    queue.put({"alert_id": "a", "zone_id": "Z3", "detected_at": "2026-01-12T10:00:00+00:00",
+               "details": {"classification": "replay"}})
+    handler = AgentHandler(team, None, None, queue=queue)
+    StatusWriter(db, handler, None).write()
+
+    w = DashboardData(db).agent_workload(60)
+    assert w["incidents"] == 2 and w["incidents_per_hour"] == 2.0
+    detector = w["agents"]["detector"]
+    assert detector["messages"] == 4 and detector["model_answers"] == 2 and detector["per_hour"] == 4.0
+    assert detector["mean_s"] is not None and 0 <= detector["busy_pct"] < 100
+    assert w["mean_incident_s"] is not None and w["alerts_per_hour"] >= 0
+    assert w["service"]["online"] and w["service"]["waiting"][0]["zone_id"] == "Z3"
+
+
+class WorkloadData(FakeData):
+    def agent_workload(self, minutes=60):
+        return {"incidents": 3, "incidents_per_hour": 3.0, "alerts_per_hour": 40.0, "mean_incident_s": 90.0,
+                "capacity_per_hour": 40.0, "utilisation_pct": 7.5,
+                "agents": {"detector": {"messages": 6, "per_hour": 6.0, "mean_s": 40.0, "slowest_s": 61.0,
+                                        "busy_pct": 3.3, "model_answers": 3, "fallbacks": 0}},
+                "service": {"online": True, "current": {"zone_id": "Z4", "classification": "temperature_spoofing"},
+                            "waiting": [{"zone_id": "Z1"}], "counts": {}}}
+
+
+def test_chat_answers_workload_questions():
+    r = ChatAssistant(WorkloadData(), None).answer("How busy are the agents? Is there a bottleneck?")
+    assert r["topic"] == "workload"
+    assert "Detector: 6 messages (6.0/h), 40.0 s per answer" in r["answer"]
+    assert "1 alert(s) are waiting (Z1)" in r["answer"] and "working on Z4 temperature spoofing" in r["answer"]

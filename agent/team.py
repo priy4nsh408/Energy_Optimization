@@ -262,7 +262,9 @@ class IncidentTeam:
                           f"{anomaly.get('history_hours', '?')} h of history.",
                           {"tools": [t["tool"] for t in tool_log],
                            "flagged_by_type": anomaly.get("flagged_by_type"),
-                           "rules": anomaly.get("rules_triggered")})
+                           "rules": anomaly.get("rules_triggered")},
+                          {"provider": "tools", "model": "investigation tools",
+                           "duration_ms": round(sum(t["duration_ms"] for t in tool_log))})
         return {"results": results, "tool_log": tool_log, "log": log}
 
     def _detector_facts(self, alert: dict[str, Any], results: dict[str, dict[str, Any]]) -> dict[str, Any]:

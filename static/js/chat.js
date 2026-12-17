@@ -8,14 +8,14 @@
     "pages.energy": ["How much energy was used today?", "How accurate is the ML model?", "How much does the optimizer save?"],
     "pages.security": ["Are there any security alerts?", "What is PSI?", "What is security drift?", "Which sensors are quarantined?"],
     "pages.agent": ["What did the AI agent decide last?", "Which actions are waiting for my approval?", "What is the safety validator?"],
-    "pages.team": ["What did the three agents do last?", "Did the agents' last fix improve anything?", "What does the Planner agent do?"],
+    "pages.team": ["How busy are the agents?", "What did the three agents do last?", "Did the agents' last fix improve anything?"],
     "pages.pipeline": ["How does the data pipeline work?", "What is Kafka?", "Is the simulation running?"],
   };
   const el = (id) => document.getElementById(id);
   const AGENT_NAME = "Optimization Agent";   // shown instead of the model name (the model is in the tooltip)
   const history = [];                       // [{role: "user"|"assistant", text}]
   const TOPIC_NAMES = {power: "live power", energy: "energy & CO₂", security: "security alerts", agent: "agent decisions",
-                       team: "agent team", approvals: "approvals", accuracy: "ML accuracy", optimizer: "optimizer",
+                       team: "agent team", workload: "agent workload", approvals: "approvals", accuracy: "ML accuracy", optimizer: "optimizer",
                        zone: "zone readings", quarantine: "quarantined sensors", weather: "weather",
                        pipeline: "data pipeline", simulation: "simulation", glossary: "glossary", help: "capabilities"};
 

@@ -41,6 +41,7 @@ MAX_TOPICS = 3
 MAX_HISTORY = 6
 EXAMPLES = ["How much power is the building using now?", "Are there any security alerts?",
             "What did the AI agent decide last?", "Did the agents' last fix improve anything?",
+            "How busy are the agents?",
             "How accurate is the ML model?",
             "How much does the optimizer save?", "What is PSI?", "How is zone Z1?",
             "Which actions are waiting for my approval?", "How does the data pipeline work?"]
@@ -106,6 +107,9 @@ class ChatAssistant:
             ("help", lambda q: bool(re.search(r"\b(help|hello|hi|hey|what can you)\b", q)), self._help),
             ("glossary", self._is_definition, self._glossary),
             ("zone", lambda q: bool(_ZONE.search(q)) or any(n.lower() in q for n in self.zones.values()), self._zone),
+            ("workload", lambda q: bool(re.search(r"work ?rate|workload|\bload\b|busy|throughput|queue|bottleneck|"
+                                                  r"backlog|capacity|how fast|how quick|keep up|lag", q)),
+             self._workload),
             ("approvals", lambda q: bool(re.search(r"approv|pending|waiting|permission", q)), self._approvals),
             ("team", lambda q: bool(re.search(r"detector agent|planner|executor|team|three agents|outcome|"
                                               r"improv|performance", q)), self._team),
@@ -243,6 +247,34 @@ class ChatAssistant:
                 f"The agent concluded: {d['likely_cause']} (confidence {d['confidence']}). "
                 + (f"Actions: {', '.join(done)}." if done else "It took no action."))
         return text, facts
+
+    def _workload(self, q: str) -> tuple[str, dict]:
+        w = self.data.agent_workload(60)
+        names = {"detector": "Detector", "planner": "Planner", "executor": "Executor"}
+        parts = []
+        for key, name in names.items():
+            a = (w.get("agents") or {}).get(key)
+            if a:
+                parts.append(f"{name}: {a['messages']} messages ({a['per_hour']}/h), "
+                             + (f"{a['mean_s']} s per answer on average (slowest {a['slowest_s']} s), "
+                                if a.get("mean_s") is not None else "")
+                             + f"busy {a['busy_pct']} % of the hour")
+        service = w.get("service") or {}
+        waiting = service.get("waiting") or []
+        load = (f"{len(waiting)} alert(s) are waiting" + (f" ({', '.join(x['zone_id'] or 'building' for x in waiting)})"
+                                                         if waiting else "")
+                if service.get("online") else "the agent service is not reporting its queue (not running?)")
+        current = service.get("current")
+        text = (f"In the last hour the agents handled {w['incidents']} incident(s) "
+                f"({w['incidents_per_hour']}/h) while {w['alerts_per_hour']} alerts/h arrived. "
+                + ("; ".join(parts) + ". " if parts else "No agent work recorded in the last hour. ")
+                + (f"One incident takes {w['mean_incident_s']} s on average, so the team can handle about "
+                   f"{w['capacity_per_hour']} per hour ({w['utilisation_pct']} % used). "
+                   if w.get("mean_incident_s") else "")
+                + f"Load now: {load}"
+                + (f"; working on {current['zone_id']} {str(current['classification']).replace('_', ' ')}."
+                   if current else "."))
+        return text, w
 
     def _team(self, q: str) -> tuple[str, dict]:
         team = self.data.team(limit=1)
