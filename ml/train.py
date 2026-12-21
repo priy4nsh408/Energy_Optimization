@@ -15,7 +15,10 @@ Pipeline:
     4. fit Linear Regression (baseline), Random Forest and XGBoost on train;
        XGBoost early-stops on validation; test is used once, for the final report
     5. compare with a naive persistence forecast (next value = current value)
-    6. save the primary model (XGBoost) with metrics and provenance
+    6. save the deployable model with metrics and provenance: XGBoost, or for
+       the building zones the adaptive forecaster (``ml.adaptive``: scaled
+       shared XGBoost + per-zone linear fallback, the winner of the BDG2
+       experiments), which the prediction service retrains on drift
 
 The two cross-sectional datasets (no timestamps, different targets and units)
 are evaluated with repeated K-fold cross-validation instead (``ml.tabular``).
@@ -94,8 +97,17 @@ def chronological_split(frame: FeatureFrame, train_fraction: float = TRAIN_FRACT
 def train_and_evaluate(frame: FeatureFrame, spec: FeatureSpec, info: DatasetInfo, *,
                        random_state: int = 42, artifact_root: Path = ARTIFACT_ROOT,
                        model_names: list[str] | None = None,
-                       fitted_out: dict[str, Any] | None = None) -> tuple[ModelBundle, dict[str, Any]]:
-    """Train on the chronological split; ``fitted_out`` (optional) receives every fitted model."""
+                       fitted_out: dict[str, Any] | None = None, primary: str = PRIMARY_MODEL,
+                       xgb_params: dict[str, Any] | None = None,
+                       incumbent: Any = None, set_latest: bool = True) -> tuple[ModelBundle, dict[str, Any]]:
+    """Train on the chronological split; ``fitted_out`` (optional) receives every fitted model.
+
+    ``primary="adaptive"`` also fits :class:`ml.adaptive.AdaptiveForecaster`
+    (scaled shared XGBoost + per-zone linear fallback) and saves it as the
+    deployable model. ``incumbent`` (optional): the model currently in
+    service; it is scored on the same validation period so a retrained model
+    can be compared with it before it replaces it.
+    """
     split = chronological_split(frame)
     X, y = frame.X, frame.y
     X_train, y_train = X[split.train], y[split.train]
@@ -125,6 +137,24 @@ def train_and_evaluate(frame: FeatureFrame, spec: FeatureSpec, info: DatasetInfo
         logger.info("Model evaluated", extra={"model": name, "fit_seconds": timings[name],
                                               **{f"test_{k}": v for k, v in results[name]["test"].items()}})
 
+    if primary == "adaptive":
+        from ml.adaptive import AdaptiveForecaster
+
+        started = time.perf_counter()
+        groups = frame.groups.to_numpy()
+        model = AdaptiveForecaster(xgb_params, random_state=random_state).fit(
+            X_train, y_train, X_val, y_val, groups=groups[split.train], groups_val=groups[split.validation])
+        fitted["adaptive"] = model
+        timings["adaptive"] = round(time.perf_counter() - started, 2)
+        results["adaptive"] = {
+            "train": regression_metrics(y_train, predict(model, X_train)),
+            "validation": regression_metrics(y_val, predict(model, X_val)),
+            "test": regression_metrics(y_test, predict(model, X_test)),
+        }
+    if incumbent is not None:
+        results["incumbent"] = {"validation": regression_metrics(y_val, predict(incumbent, X_val)),
+                                "test": regression_metrics(y_test, predict(incumbent, X_test))}
+
     # Per-group test metrics: with several zones, pooled R² is dominated by the
     # differences *between* zones and overstates accuracy within a zone.
     by_group: dict[str, dict[str, dict[str, float]]] = {}
@@ -133,13 +163,13 @@ def train_and_evaluate(frame: FeatureFrame, spec: FeatureSpec, info: DatasetInfo
         for group in sorted(test_groups.unique()):
             mask = split.test & (frame.groups == group).to_numpy()
             by_group[str(group)] = {"persistence (naive)": regression_metrics(y[mask], frame.current[mask])}
-            for name, model in fitted.items():
+            for name, model in {**fitted, **({"incumbent": incumbent} if incumbent is not None else {})}.items():
                 by_group[str(group)][name] = regression_metrics(y[mask], predict(model, X[mask]))
 
     if fitted_out is not None:
         fitted_out.update(fitted)
-    primary = fitted[PRIMARY_MODEL]
-    importances = sorted(zip(frame.feature_names, primary.feature_importances_.tolist()),
+    primary_model = fitted[primary]
+    importances = sorted(zip(frame.feature_names, primary_model.feature_importances_.tolist()),
                          key=lambda item: item[1], reverse=True)
     steps = frame.timestamps.groupby(frame.groups).diff().dropna()
     metadata = {
@@ -153,12 +183,18 @@ def train_and_evaluate(frame: FeatureFrame, spec: FeatureSpec, info: DatasetInfo
         "metrics": results,
         "test_metrics_by_group": by_group,
         "fit_seconds": timings,
-        "xgboost_best_iteration": int(getattr(primary, "best_iteration", -1)),
+        "xgboost_best_iteration": int(getattr(getattr(primary_model, "primary_", primary_model),
+                                              "best_iteration", -1)),
         "feature_importance_gain_top20": importances[:20],
         "random_state": random_state,
     }
-    bundle = save_bundle(primary, PRIMARY_MODEL, spec, frame.feature_names, metadata,
-                         root=artifact_root)
+    if primary == "adaptive":
+        metadata["adaptive"] = {"group_scales": primary_model.scales_,
+                                "fallback_groups": primary_model.fallback_groups_,
+                                "drift_reference_cv_pct": primary_model.validation_cv_["pooled"],
+                                "xgb_params": primary_model.xgb_params}
+    bundle = save_bundle(primary_model, primary, spec, frame.feature_names, metadata,
+                         root=artifact_root, set_latest=set_latest)
     return bundle, metadata
 
 
@@ -182,6 +218,10 @@ def render_report(metadata: dict[str, Any]) -> str:
         f"{metadata['feature_rows_dropped_incomplete_history']}.",
         f"* **XGBoost:** early stopping on validation; best iteration "
         f"{metadata['xgboost_best_iteration']}.",
+        *([f"* **Deployed model:** adaptive forecaster (scaled shared XGBoost, linear-regression fallback "
+           f"for {len(metadata['adaptive']['fallback_groups'])} of {len(metadata['adaptive']['group_scales'])} "
+           f"groups: {', '.join(metadata['adaptive']['fallback_groups']) or 'none'}); drift reference "
+           f"CV(RMSE) {metadata['adaptive']['drift_reference_cv_pct']:.1f} %."] if metadata.get("adaptive") else []),
         "",
         "## Metrics",
         "",
@@ -309,6 +349,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--report", type=Path, help="also write the Markdown report here")
     parser.add_argument("--artifacts", type=Path, default=ARTIFACT_ROOT)
     parser.add_argument("--random-state", type=int, default=42)
+    parser.add_argument("--forecaster", choices=["adaptive", "xgboost"], default=None,
+                        help="deployable model (default: adaptive for --dataset building, xgboost for kag)")
     return parser.parse_args(argv)
 
 
@@ -338,8 +380,9 @@ def main(argv: list[str] | None = None) -> int:
                                          building_id=config.SIMULATOR.building_id)
             spec = replace(BUILDING_SPEC, utc_offset_hours=config.SIMULATOR.utc_offset_hours)
         frame = build_features(df, spec)
+        forecaster = args.forecaster or ("adaptive" if args.dataset == "building" else PRIMARY_MODEL)
         bundle, metadata = train_and_evaluate(frame, spec, info, random_state=args.random_state,
-                                              artifact_root=args.artifacts)
+                                              artifact_root=args.artifacts, primary=forecaster)
     except DatasetError as exc:
         print(f"Dataset error: {exc}", file=sys.stderr)
         return 1

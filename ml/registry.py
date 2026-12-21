@@ -52,7 +52,8 @@ def _atomic_write(path: Path, text: str) -> None:
 
 
 def save_bundle(model: Any, model_name: str, spec: Any, feature_names: list[str],
-                metadata: dict[str, Any], root: Path = ARTIFACT_ROOT) -> ModelBundle:
+                metadata: dict[str, Any], root: Path = ARTIFACT_ROOT, *,
+                set_latest: bool = True) -> ModelBundle:
     version = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     directory = root / spec.name / version
     directory.mkdir(parents=True, exist_ok=False)
@@ -65,8 +66,16 @@ def save_bundle(model: Any, model_name: str, spec: Any, feature_names: list[str]
     joblib.dump({"model": model, "model_name": model_name, "spec": spec.as_dict(),
                  "feature_names": feature_names, "version": version}, directory / "model.joblib")
     _atomic_write(directory / "metadata.json", json.dumps(metadata, indent=2, default=str))
-    _atomic_write(root / spec.name / "latest.json", json.dumps({"version": version}))
+    if set_latest:
+        promote(spec.name, version, root)
     return ModelBundle(model, model_name, spec, feature_names, version, metadata)
+
+
+def promote(spec_name: str, version: str, root: Path = ARTIFACT_ROOT) -> None:
+    """Make ``version`` the model that services load by default."""
+    if not (root / spec_name / version / "model.joblib").is_file():
+        raise ModelNotFoundError(f"No model {spec_name}/{version}")
+    _atomic_write(root / spec_name / "latest.json", json.dumps({"version": version}))
 
 
 def load_bundle(spec_name: str, version: str | None = None, root: Path = ARTIFACT_ROOT) -> ModelBundle:

@@ -74,6 +74,16 @@ class OnlinePredictor:
         self._history: dict[str, deque[dict[str, Any]]] = {}
         self._seen: dict[str, set[str]] = {}
 
+    def swap_bundle(self, bundle: ModelBundle) -> None:
+        """Serve a retrained model without losing the per-zone history."""
+        if bundle.spec.as_dict() != self.predictor.spec.as_dict():
+            raise IncompatibleModelError("A retrained model must use the same feature spec")
+        self.predictor = EnergyPredictor(bundle)
+
+    @property
+    def bundle(self) -> ModelBundle:
+        return self.predictor.bundle
+
     def history_size(self, group: str) -> int:
         return len(self._history.get(group, ()))
 
