@@ -1,0 +1,173 @@
+{
+  "generated_at": "2026-12-21T07:57:41+00:00",
+  "setup": {
+    "week": "test",
+    "days": 6.0,
+    "provider": "offline",
+    "model": "rule-based-team-v1",
+    "attacks_scheduled": 10,
+    "alerts": 280,
+    "incidents": 57,
+    "alerts_not_investigated": {
+      "severity low below medium": 137,
+      "contained": 86
+    }
+  },
+  "agents": {
+    "detector": {
+      "messages": 114,
+      "model_answers": 0,
+      "fallbacks": 0,
+      "guardrails": 0,
+      "mean_s": 0.44,
+      "p95_s": 0.9,
+      "max_s": 0.94,
+      "total_s": 50.0
+    },
+    "planner": {
+      "messages": 41,
+      "model_answers": 0,
+      "fallbacks": 0,
+      "guardrails": 0,
+      "mean_s": 0.0,
+      "p95_s": 0.0,
+      "max_s": 0.0,
+      "total_s": 0.0
+    },
+    "safety": {
+      "messages": 41,
+      "model_answers": 0,
+      "fallbacks": 0,
+      "guardrails": 0,
+      "mean_s": null,
+      "p95_s": null,
+      "max_s": null,
+      "total_s": 0
+    },
+    "executor": {
+      "messages": 98,
+      "model_answers": 0,
+      "fallbacks": 0,
+      "guardrails": 0,
+      "mean_s": 0.0,
+      "p95_s": 0.0,
+      "max_s": 0.0,
+      "total_s": 0.0
+    }
+  },
+  "detector_vs_ground_truth": {
+    "true_positive": 27,
+    "false_positive": 14,
+    "false_negative": 10,
+    "true_negative": 6,
+    "precision": 0.659,
+    "recall": 0.73,
+    "attacks_confirmed": 9,
+    "attacks_with_incident": 9,
+    "attacks_without_incident": [
+      "replay Z3 Fri 09:00"
+    ],
+    "data_drift_findings": 0,
+    "per_attack": {
+      "abnormal_power Z4 Tue 09:00": {
+        "incidents": 1,
+        "confirmed": 1,
+        "executed": 1
+      },
+      "temperature_spoofing Z2 Tue 15:00": {
+        "incidents": 4,
+        "confirmed": 3,
+        "executed": 4
+      },
+      "occupancy_manipulation Z2 Wed 01:00": {
+        "incidents": 2,
+        "confirmed": 1,
+        "executed": 2
+      },
+      "replay Z1 Wed 14:00": {
+        "incidents": 2,
+        "confirmed": 1,
+        "executed": 3
+      },
+      "gradual_manipulation Z4 Thu 06:00": {
+        "incidents": 8,
+        "confirmed": 7,
+        "executed": 8
+      },
+      "occupancy_manipulation Z1 Thu 10:00": {
+        "incidents": 3,
+        "confirmed": 1,
+        "executed": 2
+      },
+      "abnormal_power Z3 Thu 20:00": {
+        "incidents": 2,
+        "confirmed": 1,
+        "executed": 1
+      },
+      "temperature_spoofing Z4 Fri 03:00": {
+        "incidents": 2,
+        "confirmed": 1,
+        "executed": 2
+      },
+      "gradual_manipulation Z1 Sat 00:00": {
+        "incidents": 13,
+        "confirmed": 11,
+        "executed": 12
+      }
+    },
+    "by_alert_type": {
+      "abnormal_power": {
+        "TN": 5,
+        "TP": 2,
+        "FN": 3
+      },
+      "gradual_manipulation": {
+        "FP": 13,
+        "TP": 18
+      },
+      "occupancy_manipulation": {
+        "TP": 2,
+        "FN": 1
+      },
+      "replay": {
+        "FN": 1,
+        "TP": 1,
+        "TN": 1,
+        "FP": 1
+      },
+      "temperature_spoofing": {
+        "FN": 5,
+        "TP": 4
+      }
+    }
+  },
+  "actions": {
+    "proposed_by_type": {
+      "clear_overrides": 39,
+      "isolate_sensor": 12
+    },
+    "safety_verdicts": {
+      "approved": 51
+    },
+    "final_status": {
+      "executed": 51
+    },
+    "recoveries_executed": 12
+  },
+  "outcomes": {
+    "evaluated": 41,
+    "verdicts": {
+      "no_change": 6,
+      "improved": 19,
+      "mixed": 10,
+      "worse": 6
+    },
+    "suspicious_readings_used_per_hour_before": 1.98,
+    "suspicious_readings_used_per_hour_after": 1.24
+  },
+  "team": {
+    "mean_incident_s": 0.88,
+    "p95_incident_s": 0.91,
+    "capacity_per_hour": 4080.0
+  }
+}
