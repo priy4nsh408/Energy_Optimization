@@ -26,6 +26,7 @@ scikit-learn>=1.4,<2
 xgboost>=2.0,<4
 matplotlib>=3.8,<4
 joblib>=1.3,<2
+holidays>=0.50,<1          # public holidays for the forecast experiments
 
 # --- Optimization ----------------------------------------------------------------
 scipy>=1.11,<2
