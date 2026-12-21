@@ -1,0 +1,194 @@
+{
+  "dataset": "bdg2",
+  "created_at": "2026-12-21T11:18:13.287039+00:00",
+  "cases": {
+    "next hour": {
+      "metrics": {
+        "naive": {
+          "mae": 0.06604781180242447,
+          "rmse": 0.13538010963488822,
+          "r2": 0.9128294149976233,
+          "n": 60049,
+          "skill_vs_naive": 0.0
+        },
+        "linear regression": {
+          "mae": 0.05161926915234716,
+          "rmse": 0.10145967979787264,
+          "r2": 0.9510393457722817,
+          "n": 60049,
+          "skill_vs_naive": 0.2505569682909615
+        },
+        "per-building linear regression": {
+          "mae": 0.048695499986890135,
+          "rmse": 0.09105612485976955,
+          "r2": 0.9605652978284137,
+          "n": 60049,
+          "skill_vs_naive": 0.32740396572774033
+        },
+        "XGBoost (tuned)": {
+          "mae": 0.043762244988558636,
+          "rmse": 0.10193577083866681,
+          "r2": 0.9505787801889904,
+          "n": 60049,
+          "skill_vs_naive": 0.24704026970002257
+        },
+        "MLP neural network": {
+          "mae": 0.0515499695822256,
+          "rmse": 0.08892218532923359,
+          "r2": 0.9623919780067839,
+          "n": 60049,
+          "skill_vs_naive": 0.34316654367431654
+        },
+        "LSTM": {
+          "mae": 0.06669536945962559,
+          "rmse": 0.1600144917809004,
+          "r2": 0.8782191865584846,
+          "n": 60049,
+          "skill_vs_naive": -0.18196456046940424
+        }
+      },
+      "reference": "MLP neural network",
+      "dm_tests": {
+        "naive": {
+          "dm_statistic": -9.948978412496425,
+          "p_value": 0.0,
+          "n": 2607,
+          "mean_loss_difference": -0.010353787936072256
+        },
+        "linear regression": {
+          "dm_statistic": -3.3132733169211943,
+          "p_value": 0.0009347125541740997,
+          "n": 2607,
+          "mean_loss_difference": -0.0023404491743355535
+        },
+        "per-building linear regression": {
+          "dm_statistic": -1.8554066552961714,
+          "p_value": 0.06365101920708871,
+          "n": 2607,
+          "mean_loss_difference": -0.0003859099496256279
+        },
+        "XGBoost (tuned)": {
+          "dm_statistic": -2.0485110523656607,
+          "p_value": 0.04060992942391328,
+          "n": 2607,
+          "mean_loss_difference": -0.002510976730147776
+        },
+        "LSTM": {
+          "dm_statistic": -2.7874424986135815,
+          "p_value": 0.005351104944921969,
+          "n": 2607,
+          "mean_loss_difference": -0.018094349159743714
+        }
+      },
+      "fit_seconds": {
+        "linear regression": 0.9,
+        "per-building linear regression": 2.2,
+        "XGBoost (tuned)": 30.5,
+        "MLP neural network": 816.6,
+        "LSTM": 168.4
+      },
+      "xgboost_params": {
+        "learning_rate": 0.027571233056553873,
+        "max_depth": 8,
+        "min_child_weight": 3.5958240352013178,
+        "subsample": 0.6131665284217017,
+        "colsample_bytree": 0.715490106007149,
+        "reg_lambda": 1.1947585626105242
+      }
+    },
+    "day-ahead (24 h)": {
+      "metrics": {
+        "naive": {
+          "mae": 0.1518317866920772,
+          "rmse": 0.3684111512263567,
+          "r2": 0.3542419446350391,
+          "n": 59769,
+          "skill_vs_naive": 0.0
+        },
+        "linear regression": {
+          "mae": 0.13732134283116704,
+          "rmse": 0.3182578773650036,
+          "r2": 0.5180936799988693,
+          "n": 59769,
+          "skill_vs_naive": 0.1361339734001109
+        },
+        "per-building linear regression": {
+          "mae": 0.12689631915385874,
+          "rmse": 0.3057369024865407,
+          "r2": 0.5552663194053677,
+          "n": 59769,
+          "skill_vs_naive": 0.17012039003485036
+        },
+        "XGBoost (tuned)": {
+          "mae": 0.10956859336155313,
+          "rmse": 0.29576145596823844,
+          "r2": 0.5838140170986793,
+          "n": 59769,
+          "skill_vs_naive": 0.19719732971242587
+        },
+        "MLP neural network": {
+          "mae": 0.11110953113217889,
+          "rmse": 0.29680778788163076,
+          "r2": 0.5808640791807465,
+          "n": 59769,
+          "skill_vs_naive": 0.19435720961858693
+        },
+        "LSTM": {
+          "mae": 0.13766389452590028,
+          "rmse": 0.31214489861701605,
+          "r2": 0.5364284430176879,
+          "n": 59769,
+          "skill_vs_naive": 0.15272679022348568
+        }
+      },
+      "reference": "XGBoost (tuned)",
+      "dm_tests": {
+        "naive": {
+          "dm_statistic": -6.908437429027269,
+          "p_value": 6.1379790139426404e-12,
+          "n": 2603,
+          "mean_loss_difference": -0.04933580273612609
+        },
+        "linear regression": {
+          "dm_statistic": -7.315778147935066,
+          "p_value": 3.390621117205228e-13,
+          "n": 2603,
+          "mean_loss_difference": -0.0142092541991856
+        },
+        "per-building linear regression": {
+          "dm_statistic": -4.927164337311446,
+          "p_value": 8.866588840916734e-07,
+          "n": 2603,
+          "mean_loss_difference": -0.00643202512509213
+        },
+        "MLP neural network": {
+          "dm_statistic": -0.6055105254068668,
+          "p_value": 0.5448926419617748,
+          "n": 2603,
+          "mean_loss_difference": -0.0006304766934390547
+        },
+        "LSTM": {
+          "dm_statistic": -6.772046387039311,
+          "p_value": 1.563926765868473e-11,
+          "n": 2603,
+          "mean_loss_difference": -0.010244279501888205
+        }
+      },
+      "fit_seconds": {
+        "linear regression": 0.9,
+        "per-building linear regression": 3.3,
+        "XGBoost (tuned)": 16.6,
+        "MLP neural network": 717.3,
+        "LSTM": 632.9
+      },
+      "xgboost_params": {
+        "learning_rate": 0.026577128912348764,
+        "max_depth": 7,
+        "min_child_weight": 9.997928919988164,
+        "subsample": 0.546722966747309,
+        "colsample_bytree": 0.9428224435320117,
+        "reg_lambda": 29.808520358015425
+      }
+    }
+  }
+}
