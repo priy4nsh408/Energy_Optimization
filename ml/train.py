@@ -93,7 +93,9 @@ def chronological_split(frame: FeatureFrame, train_fraction: float = TRAIN_FRACT
 
 def train_and_evaluate(frame: FeatureFrame, spec: FeatureSpec, info: DatasetInfo, *,
                        random_state: int = 42, artifact_root: Path = ARTIFACT_ROOT,
-                       model_names: list[str] | None = None) -> tuple[ModelBundle, dict[str, Any]]:
+                       model_names: list[str] | None = None,
+                       fitted_out: dict[str, Any] | None = None) -> tuple[ModelBundle, dict[str, Any]]:
+    """Train on the chronological split; ``fitted_out`` (optional) receives every fitted model."""
     split = chronological_split(frame)
     X, y = frame.X, frame.y
     X_train, y_train = X[split.train], y[split.train]
@@ -134,6 +136,8 @@ def train_and_evaluate(frame: FeatureFrame, spec: FeatureSpec, info: DatasetInfo
             for name, model in fitted.items():
                 by_group[str(group)][name] = regression_metrics(y[mask], predict(model, X[mask]))
 
+    if fitted_out is not None:
+        fitted_out.update(fitted)
     primary = fitted[PRIMARY_MODEL]
     importances = sorted(zip(frame.feature_names, primary.feature_importances_.tolist()),
                          key=lambda item: item[1], reverse=True)
