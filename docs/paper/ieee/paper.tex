@@ -29,7 +29,7 @@
 \maketitle
 
 \begin{abstract}
-Smart buildings increasingly rely on machine learning (ML) forecasts and automated control, yet the sensor data that drive these decisions can be manipulated, and the AI components that act on the building are rarely constrained by explicit safety rules. This paper presents an end-to-end, open and reproducible system that combines Apache Kafka streaming, next-interval energy forecasting, constrained HVAC and lighting optimisation, streaming attack and drift detection, and a team of three cooperating AI agents (Detector, Planner, Executor) whose every action must pass a deterministic safety validator. Forecasting is evaluated on a simulated five-zone building, a public residential dataset and 24 real office buildings from the Building Data Genome~2; on the offices, the learned models meet the ASHRAE Guideline~14 accuracy limits in 22--24 of 24 buildings, with a median CV(RMSE) of 6.8\,\% (random forest) against 12.6\,\% for persistence. In closed-loop simulation over three seeds, optimisation saves \pmval{12.16}{1.13}\,\% energy and \pmval{10.92}{1.02}\,\% CO$_2$e relative to schedule-based control while raising comfort compliance from 93.2\,\% to 94.5\,\%. Under five injected attacks, retrained multi-season detectors reach an F1 score of \pmval{0.939}{0.026} with a false-positive rate of 0.11\,\%; all attacks are contained, all isolated sensors are restored, and \pmval{98.1}{4.2}\,\% of the optimisation savings are retained after recovery. Negative results---including a forecasting case in which linear regression outperforms gradient boosting, a lighting trade-off of the optimiser, and the precision cost of live operation---are reported alongside the positive ones.
+Smart buildings increasingly rely on machine learning (ML) forecasts and automated control, yet the sensor data that drive these decisions can be manipulated, and the AI components that act on the building are rarely constrained by explicit safety rules. This paper presents an open, reproducible system that combines Apache Kafka streaming, energy forecasting with drift-triggered retraining, constrained HVAC and lighting optimisation, streaming attack detection, and a team of three cooperating AI agents (Detector, Planner, Executor) whose every action must pass a deterministic safety validator. On 227 real buildings of the Building Data Genome~2, evaluated over four rolling quarters, a scaled shared XGBoost forecaster reaches a median CV(RMSE) of 5.9\,\% for the next hour and 13.4\,\% day-ahead (naive: 10.0 and 21.4\,\%) and meets the ASHRAE Guideline~14 limits in 100\,\% and 92\,\% of building-quarters; drift-triggered retraining recovers most of the benefit of monthly retraining with 2--4 instead of 11 retrains. In closed-loop simulation the optimiser saves \pmval{12.16}{1.13}\,\% energy at better comfort, and the defence retains 98\,\% of this saving after attacks. On real meters, combined detectors find 67.8\,\% of 7\,945 injected attacks, but only 19\,\% of stealthy $+10$\,\% manipulations. An ablation shows that every component of the agentic response matters: without the safety validator, 24 unsafe actions proposed by a faulty planner reach the building (4 with it), and without the recovery policy 76 times more clean data are discarded. Negative and small effects are reported alongside the positive ones.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -45,21 +45,22 @@ Existing work tends to address these concerns separately: forecasting studies ev
 \begin{enumerate}
 \item An end-to-end streaming architecture (Kafka $\rightarrow$ forecasting $\rightarrow$ optimisation $\rightarrow$ attack/drift detection $\rightarrow$ agentic response $\rightarrow$ building) with a live dashboard, verified end-to-end by an automated 15-check system test.
 \item A three-agent incident team built with LangGraph and a locally hosted small language model (Mistral~7B~\cite{jiang2023mistral} via Ollama), in which a \emph{deterministic} safety validator---not the model---decides whether any action reaches the building, together with a sensor-specific recovery policy.
-\item An evaluation of forecasting on three real data sources, including 24 real office buildings judged against ASHRAE Guideline~14~\cite{ashrae14}, plus a simulated multi-zone building.
-\item A multi-seed closed-loop evaluation that quantifies the energy, carbon, peak and comfort effect of optimisation, the cost of five attack types, and how much of the saving the defence preserves.
+\item A step-by-step, validation-driven study of what makes building forecasts robust on real data, ending in an adaptive forecaster (per-building scaling, shared XGBoost, per-building linear fallback) with drift-triggered retraining, evaluated on 227 real buildings with rolling-origin tests, significance tests and ASHRAE Guideline~14~\cite{ashrae14} criteria.
+\item A multi-seed closed-loop evaluation of energy, carbon, peak and comfort under five attack types, a real-meter attack study with 7\,945 injected attacks, and a measure of what forecast accuracy is worth for battery peak shaving.
+\item An ablation of the agentic response (verification, recovery, safety validator) under a faulty, unsafe planner.
 \item Open code in which every table of this paper is regenerated by a single command with a fixed seed, and an explicit account of negative results.
 \end{enumerate}
 
-We address four research questions: \textbf{RQ1} How accurately do ML models forecast short-term building energy use on simulated and real data, compared with naive baselines? \textbf{RQ2} How much energy, CO$_2$e and peak demand does closed-loop optimisation save, at what comfort cost? \textbf{RQ3} How accurately and how fast are sensor attacks and drift detected on a stream? \textbf{RQ4} How does the agent team, constrained by the safety validator, handle incidents, and does the defence preserve the optimisation gains?
+We address four research questions: \textbf{RQ1} How accurately, and how robustly over time, do ML models forecast building energy use on real data, compared with naive baselines? \textbf{RQ2} How much energy, CO$_2$e and peak demand does closed-loop optimisation save, at what comfort cost? \textbf{RQ3} How accurately and how fast are sensor attacks and drift detected on a stream? \textbf{RQ4} How does the agent team, constrained by the safety validator, handle incidents, and which of its components matter?
 
 %======================================================================
 \section{Related Work}
 %======================================================================
-\textbf{Building energy forecasting.} Candanedo \emph{et al.}~\cite{candanedo2017} introduced the UCI Appliances Energy dataset used in this work and reported gradient boosting as the strongest model on their split. The Building Data Genome~2 (BDG2)~\cite{miller2020bdg2} provides hourly meter data from 1\,636 non-residential buildings for 2016--2017 and underlies the ASHRAE Great Energy Predictor~III competition. Reviews of short-term forecasting~\cite{aireview2023} report gradient-boosted trees and recurrent networks as common choices; we use tree ensembles (random forest~\cite{breiman2001rf}, XGBoost~\cite{chen2016xgboost}) and linear regression, and, importantly, compare them with persistence and seasonal-naive baselines.
+\textbf{Building energy forecasting.} Candanedo \emph{et al.}~\cite{candanedo2017} introduced the UCI Appliances Energy dataset used in this work and reported gradient boosting as the strongest model on their split. The Building Data Genome~2 (BDG2)~\cite{miller2020bdg2} provides hourly meter data from 1\,636 non-residential buildings for 2016--2017 and underlies the ASHRAE Great Energy Predictor~III competition. The winning solutions of that competition were large gradient-boosting ensembles~\cite{miller2020gepiii}; our aim is not to beat them but to obtain a robust, retrainable forecaster for a live system. Reviews of short-term forecasting~\cite{aireview2023} report gradient-boosted trees and recurrent networks as common choices; we use tree ensembles (random forest~\cite{breiman2001rf}, XGBoost~\cite{chen2016xgboost}) and linear regression, and, importantly, compare them with persistence and seasonal-naive baselines.
 
 \textbf{Optimal HVAC control.} Model predictive control (MPC) and reinforcement learning (RL) dominate the control literature; with an equivalent problem formulation, MPC has been reported to outperform RL~\cite{frontiers2022}. We therefore use a transparent per-zone constrained optimisation solved by sequential least-squares programming (SLSQP)~\cite{kraft1988slsqp,virtanen2020scipy} rather than RL.
 
-\textbf{Attacks on building automation.} Cash \emph{et al.}~\cite{cash2022fdi} show that small false temperature inputs to a KNX system can cause large energy costs while being hard to detect from temperature alone. Haque \emph{et al.}~\cite{haque2021ensemble} detect intrusions in HVAC data with an autoencoder/one-class SVM ensemble. Most such studies evaluate on static datasets and end at detection; we evaluate detection on a live stream and measure the response and recovery. We use Isolation Forest~\cite{liu2008iforest}, physics-based consistency rules, Kolmogorov--Smirnov/PSI window tests for distributional drift, and Page's CUSUM~\cite{page1954cusum} for slow manipulation.
+\textbf{Attacks on building automation.} Cash \emph{et al.}~\cite{cash2022fdi} show that small false temperature inputs to a KNX system can cause large energy costs while being hard to detect from temperature alone. Haque \emph{et al.}~\cite{haque2021ensemble} detect intrusions in HVAC data with an autoencoder/one-class SVM ensemble. False data injection was first formalised for power-grid state estimation~\cite{liu2011fdi}. Most such studies evaluate on static datasets and end at detection; we evaluate detection on a live stream and measure the response and recovery. We use Isolation Forest~\cite{liu2008iforest}, physics-based consistency rules, Kolmogorov--Smirnov/PSI window tests for distributional drift, and Page's CUSUM~\cite{page1954cusum} for slow manipulation. Concept drift and model adaptation are surveyed in~\cite{gama2014drift}; we use a simple error-ratio trigger with a champion--challenger check before a retrained model is deployed.
 
 \textbf{LLM agents and guardrails.} Sawada \emph{et al.}~\cite{sawada2025oitl} investigate agentic AI for HVAC control in a real office, and He and Jazizadeh~\cite{he2025llmbems} propose context-aware LLM agents for building energy management. In robotics, RoboGuard~\cite{roboguard2025} filters LLM-proposed actions against grounded safety rules before execution. Our safety validator transfers this principle to buildings, and the ReAct-style tool use~\cite{yao2023react} of our agents is orchestrated by LangGraph.
 
@@ -106,6 +107,8 @@ A physics-based simulator models five zones---open-plan office (Z1, 300\,m$^2$),
 \subsection{Leakage-safe energy forecasting}
 At time $t$ the model predicts the energy of the next interval $t+h$ ($h=1$) using only information available at $t$: the current and lagged target values, rolling means and standard deviations, sensor and weather readings at $t$, calendar features of the \emph{target} time, and a one-hot zone or building indicator. Lags are invalidated across gaps. The same feature function is used offline and online, which guarantees identical features in training and serving. Data are split chronologically 70/15/15 with purged boundaries; XGBoost (learning rate 0.03, depth 6) uses early stopping on the validation split only, and the test split is used once.
 
+\textbf{Adaptive forecaster with drift-triggered retraining.} The deployed model is the configuration that won the real-building experiments of Section~\ref{sec:results}: each zone's (or building's) load and its history features are divided by the zone's mean training load, one shared XGBoost model with tuned hyper-parameters is fitted to the scaled data, and for zones where a linear regression fitted to that zone alone is more accurate on the validation period, the linear model is used instead. The prediction service scores every forecast against the reading that later arrives. When the CV(RMSE) of the last 288 forecasts exceeds 1.25 times the model's validation CV(RMSE), a new model is trained in the background on the most recent 14 days of stored readings; it replaces the running model only if it is more accurate on the \emph{same} recent validation period, and per-zone history is kept so that predictions continue without warm-up.
+
 \subsection{Constrained HVAC and lighting optimisation}
 Every 900\,s, and whenever occupancy changes, the optimiser chooses a setpoint $s$ and a lighting level $\ell$ per zone by minimising
 \begin{multline}
@@ -129,22 +132,24 @@ The \emph{safety validator} is deterministic: the same proposal in the same stat
 \begin{itemize}
 \item \textbf{Simulated building:} 40\,315 five-minute zone readings (4 weeks) collected through Kafka into PostgreSQL, used for the building forecaster.
 \item \textbf{UCI Appliances Energy}~\cite{candanedo2017} (``KAG''): 19\,735 ten-minute readings of one low-energy house, January--May 2016, with indoor temperatures and humidity of nine rooms and outdoor weather.
-\item \textbf{BDG2 offices}~\cite{miller2020bdg2}: of 296 offices with electricity meters, 121 pass a quality rule fixed before modelling (missing hours $\le 2$\,\%, zero readings $\le 1$\,\%, no constant run longer than 24\,h). The four offices with the fewest missing hours were taken from each of six sites, giving 24 buildings and 419\,841 building-hours (2016--2017). Gaps of at most 3\,h were interpolated (313 values). Hourly air temperature, dew point and wind speed of each building's site are joined as features; the test period is 14 September--31 December 2017.
+\item \textbf{BDG2}~\cite{miller2020bdg2}: hourly electricity meters of non-residential buildings, 2016--2017. A quality rule fixed before modelling (missing hours $\le 2$\,\%, zero readings $\le 1$\,\%, no constant run longer than 24\,h) is passed by 121 of 296 offices; all 121 are used, together with up to 15 education buildings per site (106), i.e.\ 227 buildings in 8 sites. Gaps of at most 3\,h are interpolated. Development experiments use a subset of 24 offices (four per site).
 \item \textbf{Customer energy cost} (4\,977 rows, cross-sectional), evaluated with $10\times$ repeated 5-fold cross-validation.
 \end{itemize}
 A further 100-row dataset in the repository was found to be an exact linear formula of its inputs (in-sample $R^2=1.000$) and is excluded.
 
 \subsection{Attack scenarios}
-Five attack types are injected with ground-truth labels: temperature spoofing (constant offset, e.g. $+4$\,$^\circ$C), occupancy manipulation (hide or inflate occupants), abnormal power (factor 0.4--3), replay (re-sending readings from 1\,h or 24\,h earlier) and gradual manipulation (temperature drift of 0.2--0.6\,$^\circ$C/h over 12--16\,h).
+\textbf{Simulated building.} Five attack types are injected with ground-truth labels: temperature spoofing (constant offset, e.g. $+4$\,$^\circ$C), occupancy manipulation (hide or inflate occupants), abnormal power (factor 0.4--3), replay (re-sending readings from 1\,h or 24\,h earlier) and gradual manipulation (temperature drift of 0.2--0.6\,$^\circ$C/h over 12--16\,h).
+
+\textbf{Real meters (BDG2).} Seven false-data attacks are injected into the 2017 readings of all 227 buildings: scaling by $+10$, $+25$ and $+50$\,\% for 24\,h, a 1-h pulse ($\times 3$), a 24-h replay of the same hours one week earlier, a 7-day ramp to $+30$\,\% and a 12-h frozen meter. Every building receives every attack once, each in a different month, under five random schedules (7\,945 attacks). Detectors are calibrated on clean 2016 data only.
 
 \subsection{Protocols and metrics}
-Forecasts are scored by MAE, RMSE and $R^2$; for BDG2 we additionally report, per building, CV(RMSE) and the normalised mean bias error (NMBE) in percent of the building's mean test load, the quantities used by ASHRAE Guideline~14~\cite{ashrae14} (hourly calibration limits: CV(RMSE)~$\le 30$\,\%, $|$NMBE$|\le 10$\,\%). Detection is scored per reading (precision, recall, F1, false-positive rate) and per attack segment (latency). The closed-loop evaluation runs four scenarios over 4 simulated days (5-minute readings, 5 zones) for three seeds (101, 202, 303): (1) schedule-based baseline, (2) ML-based optimisation, (3) optimisation under attack without defence and (4) optimisation under attack with live detection, the agent policy, the safety validator, sensor isolation and recovery. Scenarios of a seed share occupancy, weather and sensor noise, so they differ only in control, attacks and defence; the first 24\,h are an attack-free warm-up. Values are mean~$\pm$~sample standard deviation over seeds. For reproducibility, the closed-loop and agent-team experiments use the deterministic rule-based agent policy; every number in Section~\ref{sec:results} is produced by a script in the repository.
+Forecasts are scored by MAE, RMSE and $R^2$, and against naive (last value) and seasonal-naive (same hour last week) baselines through the skill $1-\mathrm{RMSE}/\mathrm{RMSE}_\text{naive}$; differences between models are tested with the Diebold--Mariano test~\cite{diebold1995dm} with the small-sample correction of~\cite{harvey1997dm}. On BDG2 we use \emph{rolling-origin} evaluation: each quarter of 2017 is a test period, the eight weeks before it are the validation period and all earlier data are training data. Every design decision (features, target, tuning, model choice, retraining rule) is made on validation data only; for BDG2 we additionally report, per building, CV(RMSE) and the normalised mean bias error (NMBE) in percent of the building's mean test load, the quantities used by ASHRAE Guideline~14~\cite{ashrae14} (hourly calibration limits: CV(RMSE)~$\le 30$\,\%, $|$NMBE$|\le 10$\,\%). Detection is scored per reading (precision, recall, F1, false-positive rate) and per attack segment (latency). The closed-loop evaluation runs four scenarios over 4 simulated days (5-minute readings, 5 zones) for three seeds (101, 202, 303): (1) schedule-based baseline, (2) ML-based optimisation, (3) optimisation under attack without defence and (4) optimisation under attack with live detection, the agent policy, the safety validator, sensor isolation and recovery. Scenarios of a seed share occupancy, weather and sensor noise, so they differ only in control, attacks and defence; the first 24\,h are an attack-free warm-up. Values are mean~$\pm$~sample standard deviation over seeds. For reproducibility, the closed-loop and agent-team experiments use the deterministic rule-based agent policy; every number in Section~\ref{sec:results} is produced by a script in the repository.
 
 %======================================================================
 \section{Results}\label{sec:results}
 %======================================================================
 \subsection{RQ1: Energy forecasting}
-Table~\ref{tab:forecast} summarises the test-set accuracy.
+Table~\ref{tab:forecast} summarises the test-set accuracy of the initial configuration (sensor readings and load history as features).
 
 \begin{table}[t]
 \caption{Next-interval forecasting on the chronological test split}
@@ -174,38 +179,54 @@ Dataset & Model & MAE & RMSE & $R^2$ \\
 
 On the simulated building, the tree ensembles reduce the MAE of persistence by about 27--29\,\%. Pooled $R^2$ is high for all models because it includes differences between zones; per zone, XGBoost reaches $R^2$ between 0.719 (server room, nearly constant load) and 0.990. On the real UCI house the picture changes: linear regression has the best $R^2$ (0.559), XGBoost reaches 0.512 and random forest overfits (train $R^2$ 0.884, test 0.296). A drift analysis explains this: 21 of 26 features drift significantly between training and test (PSI $\ge 0.25$), on average 38.7\,\% of the test indoor temperatures lie outside the training range, and the daily advantage of linear regression over XGBoost correlates with the share of out-of-range values (Spearman $\rho=0.69$, $p<0.001$). Tree models cannot extrapolate beyond the range they were trained on.
 
+\textbf{Making the forecaster robust on real data.} We then changed one design decision at a time and kept a change only if it lowered the validation error. On the UCI house, removing the absolute sensor readings and keeping only the load history and calendar features was the decisive step: XGBoost's test $R^2$ rose from 0.512 to 0.590 and random forest's from 0.296 to 0.586, because the models no longer depend on indoor temperatures outside the training range. Forecasting the change instead of the level, walk-forward retraining, ensembles and holiday/degree-hour features gave no further gain on validation. With perfect knowledge of the future weather, the day-ahead forecast improved only from $R^2=0.579$ to 0.590 on the offices, so a weather-forecast feed is not worth its cost for these buildings. Random hyper-parameter search (25 candidates, chosen on validation) changed XGBoost's test $R^2$ by less than 0.01. A multilayer perceptron and an LSTM~\cite{hochreiter1997lstm} were not significantly better than tuned XGBoost (Diebold--Mariano $p=0.55$ day-ahead; the MLP was best for the next hour, $R^2$ 0.962 vs 0.951, $p=0.04$) at 20--50 times the training time.
+
 \begin{table}[t]
-\caption{Per-building accuracy on 24 real BDG2 offices (test Sep--Dec 2017, per-building scaling)}
+\caption{Forecasting 227 real BDG2 buildings, rolling-origin evaluation over four quarters of 2017 (908 building-quarters; per-building scaling)}
 \label{tab:bdg2}
 \centering
 \footnotesize
 \setlength{\tabcolsep}{3pt}
 \resizebox{\columnwidth}{!}{%
-\begin{tabular}{@{}lrrrrc@{}}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
- & \multicolumn{3}{c}{CV(RMSE) (\%)} & Median & Meets \\
-\cmidrule(lr){2-4}
-Model & Median & Mean & Worst & $R^2$ & G14 \\
+ & \multicolumn{3}{c}{Next hour} & \multicolumn{3}{c}{Day ahead (24\,h)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Model & \shortstack{Median\\CV} & \shortstack{90th\\pct.} & G14 & \shortstack{Median\\CV} & \shortstack{90th\\pct.} & G14 \\
 \midrule
-Persistence & 12.6 & 13.5 & 26.3 & 0.895 & 24/24 \\
-Seasonal naive (1 week) & 23.0 & 33.4 & 103.4 & 0.512 & 17/24 \\
-Linear regression & 7.8 & 10.0 & 23.6 & 0.949 & 24/24 \\
-Random forest & \textbf{6.8} & \textbf{8.8} & 23.6 & \textbf{0.960} & 24/24 \\
-XGBoost & 7.1 & 10.3 & 33.7 & 0.957 & 22/24 \\
-\midrule
-XGBoost, unscaled & 10.2 & 11.6 & 42.2 & 0.937 & 23/24 \\
+Naive (last value) & 10.0 & 19.9 & 99\,\% & 21.4 & 43.3 & 70\,\% \\
+Seasonal naive (1 week) & 18.3 & 39.8 & 80\,\% & 18.3 & 39.6 & 80\,\% \\
+Linear regression (shared) & 6.8 & 13.4 & 99\,\% & 15.4 & 32.2 & 87\,\% \\
+Linear regression (per building) & 6.5 & 12.8 & 100\,\% & 14.4 & 30.0 & 89\,\% \\
+XGBoost (shared, tuned) & \textbf{5.9} & \textbf{11.9} & \textbf{100}\,\% & \textbf{13.4} & \textbf{28.2} & \textbf{92}\,\% \\
 \bottomrule
 \end{tabular}}
 \end{table}
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=\textwidth]{figures/bdg2_cvrmse.pdf}
-\caption{CV(RMSE) of each BDG2 office on the test period (Sep--Dec 2017), one model for all 24 buildings with per-building scaling. Dashed line: ASHRAE Guideline~14 hourly limit.}
-\label{fig:bdg2}
-\end{figure*}
+\textbf{Scale and stability.} Table~\ref{tab:bdg2} reports CV(RMSE) (\%) and the share of building-quarters within the ASHRAE Guideline~14 limits (G14) for all 227 buildings and four test quarters. Dividing each building's load by its mean training load lets one shared model learn from buildings whose loads differ by more than two orders of magnitude (on raw kWh, XGBoost's median CV(RMSE) on the 24-office subset was 10.2\,\% instead of 7.1\,\%). With 227 buildings the shared, tuned XGBoost is the most accurate model in every quarter and for both building types (next hour 5.5--6.6\,\% for offices, 5.2--6.3\,\% for education buildings), whereas on the 24-office subset per-building linear regression had been as good: the advantage of the shared model grows with the number of buildings it learns from. Per-building linear regression beats naive more often (98\,\% vs 96\,\% of building-quarters), which motivates the per-building fallback of the deployed forecaster. Day-ahead forecasting remains the weak spot: 8\,\% of building-quarters miss the G14 limits.
 
-Table~\ref{tab:bdg2} and Fig.~\ref{fig:bdg2} report the real-office results. One model is trained for all 24 buildings, whose mean loads range from 8.7 to 2\,230\,kWh/h. Trained on raw kWh, XGBoost fits the large buildings and neglects the small ones (median CV(RMSE) 10.2\,\%; the smallest office has an NMBE of $+32.4$\,\%). Dividing each building's load by its mean over the \emph{training} period---which leaves per-building CV(RMSE), NMBE and $R^2$ unchanged---lowers XGBoost's median CV(RMSE) to 7.1\,\%. All learned models clearly beat persistence (median 12.6\,\%) and the seasonal-naive baseline (23.0\,\%), and random forest is the most accurate and most consistent (24/24 buildings within the Guideline~14 limits). XGBoost, however, is worse than persistence on 4 of 24 buildings with spiky loads, and exceeds the 30\,\% limit on two of them. The dominant XGBoost features are the 3-hour rolling mean and the current load, which confirms that one-hour-ahead forecasting is driven mainly by recent history.
+\begin{table}[t]
+\caption{Retraining policies replayed over 2017 on 121 real offices (adaptive forecaster; median CV(RMSE) over buildings, \%)}
+\label{tab:retrain}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{Next hour} & \multicolumn{2}{c}{Day ahead} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Policy & Retrains & \shortstack{With\\fallback} & \shortstack{XGBoost\\only} & \shortstack{With\\fallback} & \shortstack{XGBoost\\only} \\
+\midrule
+Static (trained once) & 0 & 6.44 & 6.44 & 14.85 & 15.04 \\
+Quarterly & 3 & \textbf{6.26} & 6.26 & 14.45 & 14.85 \\
+Monthly & 11 & 6.31 & 6.34 & \textbf{14.35} & 14.86 \\
+Drift-triggered & 2 / 4 & 6.33 & 6.44 & 14.45 & 14.90 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Retraining.} Table~\ref{tab:retrain} replays 2017 day by day as if the forecaster were running live. Retraining helps, but modestly: monthly retraining lowers the day-ahead median CV(RMSE) from 14.85 to 14.35\,\%. The drift-triggered rule (retrain when the last 14 days' error exceeds 1.2 times the validation error) retrained only 2 times for the next hour and 4 times day-ahead, and obtained most of the monthly gain (14.45\,\%) with 60\,\% less training time. The per-building linear fallback, used for 17--26\,\% of the buildings, improves the day-ahead error by 0.4--0.5 points and the next-hour 90th-percentile error from 13.2--13.8 to 12.4--12.5\,\%: it protects the buildings that a shared model fits worst.
 
 On the cross-sectional customer-cost data, XGBoost reaches $R^2=0.609\pm0.016$ and random forest $0.600\pm0.017$, against $0.292\pm0.024$ for linear regression.
 
@@ -239,8 +260,37 @@ Scenario & Energy (kWh) & Saving & CO$_2$e (kg) & Reduction & Peak (kW) & Comfor
 
 Table~\ref{tab:closedloop} and Fig.~\ref{fig:energy} give the multi-seed results. Optimisation saves \pmval{12.16}{1.13}\,\% energy and \pmval{10.92}{1.02}\,\% CO$_2$e, cuts peak demand by \pmval{6.44}{3.15}\,\%, and reduces discomfort from 23.8 to 9.1\,$^\circ$C$\cdot$h. Under attack and with the defence active, the saving drops to \pmval{9.36}{0.84}\,\%: isolating a zone returns it to its baseline schedule, and the optimiser skipped 179--247 decisions per seed for isolated zones. The cost is concentrated in the attack window (saving 8.21\,\% instead of 14.89\,\%). After every isolated sensor has been restored, the defended system retains \pmval{98.1}{4.2}\,\% of the optimiser's saving in the same window, i.e. the defence does not permanently degrade the optimisation.
 
+\textbf{What is a better forecast worth on real buildings?} The real BDG2 buildings cannot be controlled, so we measure the operational value of the forecasts with battery peak shaving on all 226 buildings with complete 2017 data. Each building gets a battery of 2\,h of its mean load. The day before, a demand threshold is set from the day-ahead forecast so that the forecast energy above it fits a share $\alpha$ of the battery, and never below the peak already reached in the month; $\alpha$ is chosen per forecast on November--December 2016. Table~\ref{tab:peak} shows that the adaptive forecaster reduces the median monthly peak by 12.2\,\%, 75\,\% of what a perfect forecast achieves (16.9\,\%), against 11.6\,\% (seasonal naive) and 11.4\,\% (naive). The advantage is statistically significant in paired Wilcoxon tests ($p=0.042$ and $p<10^{-4}$) but small: a 30--50\,\% more accurate day-ahead forecast buys about 0.3--0.5 percentage points of peak reduction, because the controller's monthly-peak floor and reserve already absorb most forecast errors.
+
+\begin{table}[t]
+\caption{Battery peak shaving planned from day-ahead forecasts (226 BDG2 buildings, 2017)}
+\label{tab:peak}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcrr@{}}
+\toprule
+Forecast used to plan & $\alpha$ & \shortstack{Median monthly\\peak reduction} & \shortstack{Share of\\oracle} \\
+\midrule
+Oracle (actual load) & 1.0 & 16.9\,\% & 100\,\% \\
+Adaptive forecaster & 0.6 & \textbf{12.2}\,\% & \textbf{75}\,\% \\
+Seasonal naive (1 week) & 0.8 & 11.6\,\% & 75\,\% \\
+Naive (1 day) & 0.6 & 11.4\,\% & 72\,\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \subsection{RQ3: Attack and drift detection}
 \textbf{Real house (UCI).} With eight injected attacks in the test period, point detection reached precision 0.674, recall 0.833, F1 0.745 and a false-positive rate of 1.09\,\%. Temperature spoofing and replay were detected immediately (recall 1.0); abnormal power was detected with 20--40\,min latency but low per-reading recall (0.333). Of two gradual manipulations, CUSUM detected the faster one (0.4\,$^\circ$C/h) after 510\,min at an offset of 3.4\,$^\circ$C and missed the slower one (0.2\,$^\circ$C/h). The KS/PSI window monitors on raw residuals raised false alarms on 49--80\,\% of clean validation windows and were disabled by the calibration rule; the remaining monitors raised no false alarm in 336 clean windows.
+
+\textbf{Real meters (BDG2).} Fig.~\ref{fig:attacks} shows detection of the 7\,945 attacks injected into 227 real meters. The single-meter rules catch the attacks they were designed for---frozen meters (96.7\,\%), replay (79.4\,\%; the rule is switched off in the 21\,\% of buildings whose real meters repeat value sequences on clean data) and pulses (65.5\,\%)---but almost no scaling or ramp. The Isolation Forest and the new forecast-residual CUSUM, which compares each reading with the adaptive forecaster's prediction, catch scaling and ramps; the forest is more sensitive (40.4\,\% of all attacks vs 33.1\,\%) but raises three times as many false alarms (0.74 vs 0.23 per building-week). Combined, the detectors find 67.8\,$\pm$\,0.6\,\% of attacks (95\,\% CI over five schedules), within 1\,h for pulses and large scaling, at 0.88 false alarms per building-week. A stealthy $+10$\,\% scaling is detected only 19.1\,\% of the time: on a single real meter it is hidden in the natural variability, which is the fundamental limit of meter-only detection and motivates the cross-sensor consistency rules used in the simulated building.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/bdg2_attacks.pdf}
+\caption{Detection rate of attacks injected into 227 real BDG2 meters (mean over five random schedules; 95\,\% CIs are at most $\pm$3.4 points). Detectors are calibrated on clean 2016 data.}
+\label{fig:attacks}
+\end{figure}
 
 \textbf{Simulated building (held-out week).} Detectors trained on one simulated year (524\,160 clean readings) were tested on a held-out week with 11 labelled attack segments (Table~\ref{tab:security}). All 11 segments were detected; point attacks within 0--5\,min, gradual manipulations after 120 and 720\,min at offsets of 1.2 and 3.6\,$^\circ$C. Security-drift monitors raised 10 false alarms in 719 clean window evaluations, while raw-input data drift was correctly reported in 787 of 814 windows as seasonal change rather than as an attack.
 
@@ -317,6 +367,29 @@ Mean time per incident (s) & 0.88 & 0.87 \\
 
 Every attack that raised an incident was confirmed at least once; the one attack missed in each week (a replay) never raised an incident. Most false positives come from gradual-manipulation alerts (14 and 13 per week), whose window-based evidence persists after the manipulation ends. The actions roughly halved the rate at which suspicious readings were still used by the controller. All 51 and 50 proposals in these runs were approved by the validator; its filtering role is visible in the closed-loop runs, where it rejected 45--55 proposals per seed.
 
+\textbf{Ablation.} Table~\ref{tab:ablation} removes one part of the response at a time over the same two weeks, measuring the effect from the simulator's ground truth. Without agents, every attacked reading keeps being trusted. The full team reduces this to 38.5\,\%. Acting on every alert without the Detector's verification lowers it slightly (31.5\,\%) but executes 30\,\% more actions on false alarms and discards 40\,\% more clean data. Without the recovery policy, sensors stay quarantined: attacked readings drop to 12.5\,\% but 76 times more clean readings are lost. To test the safety validator, we let the Planner add one unsafe action (setpoint 16 or 30\,$^\circ$C, or lights off) to 30\,\% of its plans, as a hallucinating language model might. The validator blocked 14 of the 18 injected actions (the 4 it allowed had no measurable comfort effect); without it, 24 unsafe actions reached the building, comfort violations rose by 6\,\%, and the disturbance they caused raised 30\,\% more incidents (148 vs 114).
+
+\begin{table}[t]
+\caption{Ablation of the incident response (two labelled test weeks, rule-based roles; ground truth from the simulator)}
+\label{tab:ablation}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Variant & \shortstack{Attacked\\readings\\trusted} & \shortstack{Clean\\readings\\quarantined} & \shortstack{Actions\\on false\\alarms} & \shortstack{Unsafe\\actions\\executed} & \shortstack{Comfort\\violation\\(zone-h)} \\
+\midrule
+Full team & 38.5\,\% & 211 & 33 & 0 & 43.1 \\
+Detectors only (no agents) & 100.0\,\% & 0 & 0 & 0 & 43.1 \\
+No Detector verification & 31.5\,\% & 295 & 43 & 0 & 43.1 \\
+No recovery policy & 12.5\,\% & 16\,027 & 33 & 0 & 43.1 \\
+Faulty Planner + validator & 38.5\,\% & 211 & 35 & 4 of 18 & 43.1 \\
+Faulty Planner, no validator & 34.7\,\% & 205 & 58 & 24 & 45.8 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
 \subsection{Latency and system verification}
 \begin{table}[t]
 \caption{Processing latency per step (ms, all seeds and scenarios)}
@@ -347,24 +420,28 @@ All per-reading steps complete in well under one second, three orders of magnitu
 %======================================================================
 \section{Discussion}
 %======================================================================
-\textbf{Simple baselines are strong.} On both real datasets, linear regression is competitive with or better than XGBoost, and persistence is hard to beat for one-step forecasts. On BDG2 random forest is the most reliable model; XGBoost needs per-building scaling and still fails on a few spiky buildings. We therefore treat the forecasting model as a replaceable component and recommend random forest or linear regression for real deployments of this pipeline.
+\textbf{Robust forecasting is mostly about the data, not the algorithm.} The largest gains came from removing features that drift outside the training range (UCI) and from scaling buildings to a common level (BDG2); tuning, neural networks, ensembles and perfect weather forecasts added little or nothing significant. With few buildings, per-building linear regression is as good as gradient boosting; with 227 buildings, one shared model is best, and a per-building linear fallback protects the worst-fitted buildings. These conclusions were reached on validation data and confirmed on rolling test quarters.
+
+\textbf{Accuracy has diminishing operational value.} A 30--50\,\% lower day-ahead error improved battery peak shaving by only 0.3--0.5 points, and retraining improved the error by at most half a point. A robust controller absorbs most forecast errors, so effort is better spent on data quality, monitoring and safe retraining than on further accuracy.
 
 \textbf{Control is a distribution shift.} Detectors trained under one control regime raise many false alarms under another, both when the optimiser is introduced (precision 0.057) and when the agent intervenes (0.941 $\rightarrow$ 0.318). Security detectors in closed-loop buildings must be trained, or recalibrated, on data from the control regime in which they run; training on a full simulated year and separating data drift from security drift addressed the seasonal part of this problem.
 
+\textbf{Meter-only detection has a floor.} On real meters, rules, the Isolation Forest and the forecast-residual CUSUM are complementary, but combined they detect only 19\,\% of $+10$\,\% manipulations, at almost one false alarm per building-week; the Isolation Forest's false-alarm rate on 2017 was four times its calibrated rate because the calibration months were not representative of the whole year. Reliable detection of stealthy manipulation needs redundant, physically linked measurements, as in the simulated building, and calibration that follows the season.
+
 \textbf{Safety by construction.} Because the validator is deterministic and sits between the agents and the building, the language model can be replaced or fail without making an unsafe action possible; returning a zone to its baseline schedule is always available as the fallback. The price of this conservatism is energy during attacks (saving 8.2\,\% instead of 14.9\,\% in the attack window), which is recovered after the sensors are restored.
 
-\textbf{Limitations and threats to validity.} (i) The building, the attacks and the carbon intensity are simulated; real data are used for forecasting and for one house's attack detection, but not for closed-loop control. (ii) The reported agent results use the deterministic rule-based roles; the Mistral~7B team runs in the system but has not yet been evaluated with the same protocol, so we make no claim about LLM diagnosis accuracy. (iii) The attacks were designed by us; an adversary aware of the detectors could stay within learned ranges. (iv) Three seeds of four days, and single-seed weekly optimisation comparisons, give only rough variance estimates. (v) The optimiser's lighting objective increases under-lit readings on arrival. (vi) Recurrent and transformer forecasters and published detection methods~\cite{haque2021ensemble} were not yet compared. (vii) Latencies were measured on one 4-CPU machine with parallel scenarios.
+\textbf{Limitations and threats to validity.} (i) The building, the attacks and the carbon intensity are simulated; real data are used for forecasting and for one house's attack detection, but not for closed-loop control. (ii) The reported agent results, including the ablation, use the deterministic rule-based roles, and the faulty planner is a scripted stand-in for model errors; the Mistral~7B team runs in the system but has not yet been evaluated with the same protocol, so we make no claim about LLM diagnosis accuracy. (iii) The attacks were designed by us; an adversary aware of the detectors could stay within learned ranges. (iv) Three seeds of four days, and single-seed weekly optimisation comparisons, give only rough variance estimates. (v) The optimiser's lighting objective increases under-lit readings on arrival. (vi) The LSTM was trained with a shortened budget and transformer or pretrained forecasting models and published detection methods~\cite{haque2021ensemble} were not compared. (vii) Peak shaving and the real-meter attacks are offline replays; the BDG2 buildings were not controlled. (viii) Latencies were measured on one 4-CPU machine with parallel scenarios.
 
 %======================================================================
 \section{Conclusion}
 %======================================================================
-We presented a streaming smart-building system in which forecasting, optimisation, attack and drift detection and an agent team act together, with a deterministic safety validator as the final authority over every action. Optimisation saved about 12\,\% energy and 11\,\% CO$_2$e in closed-loop simulation while improving comfort; retrained detectors found every injected attack with an F1 score of 0.94; the defence contained all attacks, restored all sensors and retained 98\,\% of the savings after recovery; and on 24 real office buildings the forecasting pipeline met ASHRAE Guideline~14 limits for nearly all buildings. Future work will evaluate the Mistral~7B agent team against the rule-based roles with the same labelled protocol, test adaptive attackers, add deep-learning forecasting and published detection baselines, run more seeds and seasons, and validate the system on a real building.
+We presented a streaming smart-building system in which forecasting, optimisation, attack detection and an agent team act together, with a deterministic safety validator as the final authority over every action. On 227 real buildings the adaptive forecaster met ASHRAE Guideline~14 limits in all next-hour and 92\,\% of day-ahead building-quarters, and drift-triggered retraining kept it accurate with few retrains. In closed-loop simulation, optimisation saved about 12\,\% energy and 11\,\% CO$_2$e while improving comfort, and the defence contained every attack and retained 98\,\% of the savings. On real meters, the combined detectors found two thirds of injected attacks but few stealthy ones, and the ablation showed that verification, recovery and the safety validator each prevent a distinct failure. Future work will evaluate the Mistral~7B team with the ablation protocol, test adaptive attackers, add season-aware detector calibration, and validate the system on a real building.
 
 \section*{Acknowledgment}
 The authors thank Dr.~S.~Anupama Kumar and Dr.~Vijayalakshmi~M.~N., Department of AIML, RV College of Engineering, for their guidance.
 
 \section*{Reproducibility}
-Every table is produced by a script in the project repository with fixed seeds and saved Markdown/JSON outputs, e.g.\ \texttt{experiments.evaluation}, \texttt{experiments.cyberattack\_\allowbreak experiment}, \texttt{experiments.agent\_team\_\allowbreak experiment} and \texttt{experiments.real\_buildings\_\allowbreak forecast}.
+Every table is produced by a script in the project repository with fixed seeds and saved Markdown/JSON outputs, e.g.\ \texttt{experiments.evaluation}, \texttt{experiments.cyberattack\_\allowbreak experiment}, \texttt{experiments.agent\_team\_\allowbreak experiment}, \texttt{experiments.agent\_\allowbreak ablation}, \texttt{experiments.forecast\_\allowbreak scale}, \texttt{experiments.forecast\_\allowbreak retraining}, \texttt{experiments.attacks\_\allowbreak bdg2} and \texttt{experiments.peak\_\allowbreak shaving\_bdg2}.
 
 \begin{thebibliography}{99}
 
@@ -427,6 +504,24 @@ J.~Kreps, N.~Narkhede, and J.~Rao, ``Kafka: A distributed messaging system for l
 
 \bibitem{sensors2025kafka}
 ``End-to-end architecture for real-time IoT analytics and predictive maintenance,'' \emph{Sensors}, vol.~25, no.~9, art.~2945, 2025, doi: 10.3390/s25092945.
+
+\bibitem{miller2020gepiii}
+C.~Miller \emph{et al.}, ``The ASHRAE Great Energy Predictor III competition: Overview and results,'' \emph{Science and Technology for the Built Environment}, vol.~26, no.~10, pp.~1427--1447, 2020.
+
+\bibitem{diebold1995dm}
+F.~X. Diebold and R.~S. Mariano, ``Comparing predictive accuracy,'' \emph{Journal of Business \& Economic Statistics}, vol.~13, no.~3, pp.~253--263, 1995.
+
+\bibitem{harvey1997dm}
+D.~Harvey, S.~Leybourne, and P.~Newbold, ``Testing the equality of prediction mean squared errors,'' \emph{International Journal of Forecasting}, vol.~13, no.~2, pp.~281--291, 1997.
+
+\bibitem{hochreiter1997lstm}
+S.~Hochreiter and J.~Schmidhuber, ``Long short-term memory,'' \emph{Neural Computation}, vol.~9, no.~8, pp.~1735--1780, 1997.
+
+\bibitem{gama2014drift}
+J.~Gama, I.~\v{Z}liobait\.{e}, A.~Bifet, M.~Pechenizkiy, and A.~Bouchachia, ``A survey on concept drift adaptation,'' \emph{ACM Computing Surveys}, vol.~46, no.~4, art.~44, 2014.
+
+\bibitem{liu2011fdi}
+Y.~Liu, P.~Ning, and M.~K. Reiter, ``False data injection attacks against state estimation in electric power grids,'' \emph{ACM Transactions on Information and System Security}, vol.~14, no.~1, art.~13, 2011.
 
 \end{thebibliography}
 
