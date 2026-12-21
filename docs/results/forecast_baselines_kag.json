@@ -1,0 +1,86 @@
+{
+  "dataset": "kag",
+  "created_at": "2026-12-21T09:34:43.203460+00:00",
+  "cases": {
+    "next 10 min": {
+      "metrics": {
+        "naive": {
+          "mae": 26.753292986828054,
+          "rmse": 66.69938084248145,
+          "r2": 0.46791485961185675,
+          "n": 2809,
+          "skill_vs_naive": 0.0
+        },
+        "linear regression": {
+          "mae": 27.145807886606384,
+          "rmse": 60.38257348217599,
+          "r2": 0.5639254285522077,
+          "n": 2809,
+          "skill_vs_naive": 0.0947056371516154
+        },
+        "XGBoost (tuned)": {
+          "mae": 25.297606965577998,
+          "rmse": 58.327905971318046,
+          "r2": 0.5930975584262457,
+          "n": 2809,
+          "skill_vs_naive": 0.12551053346257646
+        },
+        "MLP neural network": {
+          "mae": 26.609455756525932,
+          "rmse": 58.746657873881176,
+          "r2": 0.5872340592656617,
+          "n": 2809,
+          "skill_vs_naive": 0.11923233571510317
+        },
+        "LSTM": {
+          "mae": 26.544370603035166,
+          "rmse": 59.55073727282458,
+          "r2": 0.5758574814252039,
+          "n": 2809,
+          "skill_vs_naive": 0.10717706040689112
+        }
+      },
+      "reference": "XGBoost (tuned)",
+      "dm_tests": {
+        "naive": {
+          "dm_statistic": -5.142312240085669,
+          "p_value": 2.9003363244406444e-07,
+          "n": 2809,
+          "mean_loss_difference": -1046.6627897714611
+        },
+        "linear regression": {
+          "dm_statistic": -2.4310129869851824,
+          "p_value": 0.01511886964686937,
+          "n": 2809,
+          "mean_loss_difference": -243.91056533146363
+        },
+        "MLP neural network": {
+          "dm_statistic": -0.5843219250907772,
+          "p_value": 0.5590506831633619,
+          "n": 2809,
+          "mean_loss_difference": -49.02519635192544
+        },
+        "LSTM": {
+          "dm_statistic": -1.5290988481092118,
+          "p_value": 0.12635257602782213,
+          "n": 2809,
+          "mean_loss_difference": -144.14569473805886
+        }
+      },
+      "fit_seconds": {
+        "linear regression": 0.1,
+        "XGBoost (tuned)": 33.3,
+        "MLP neural network": 110.8,
+        "LSTM": 794.9
+      },
+      "xgboost_params": {
+        "learning_rate": 0.05410420538241976,
+        "max_depth": 7,
+        "min_child_weight": 68.67421688898236,
+        "subsample": 0.5941285805511825,
+        "colsample_bytree": 0.9652725216823205,
+        "reg_lambda": 9.317868257686499
+      }
+    }
+  }
+}
