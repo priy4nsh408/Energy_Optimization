@@ -1,0 +1,260 @@
+{
+ "created_at": "2026-12-21T16:29:45.259294+00:00",
+ "seeds": 5,
+ "buildings": {
+  "Office": 121,
+  "Education": 106
+ },
+ "sites": 8,
+ "replay_rule_active_share": 0.7929515418502202,
+ "summary": {
+  "rules": {
+   "false_alarms_per_building_week": [
+    0.033710752015167475,
+    0.0014169268224220927
+   ],
+   "scaling +10 %": {
+    "detection_pct": [
+     0.4405286343612335,
+     0.6699214157672403
+    ],
+    "median_hours_to_detect": 6.0
+   },
+   "scaling +25 %": {
+    "detection_pct": [
+     0.7048458149779735,
+     0.48924142822868605
+    ],
+    "median_hours_to_detect": 5.0
+   },
+   "scaling +50 %": {
+    "detection_pct": [
+     4.933920704845816,
+     1.1858429085188988
+    ],
+    "median_hours_to_detect": 1.0
+   },
+   "pulse x3": {
+    "detection_pct": [
+     65.46255506607929,
+     2.985976351597224
+    ],
+    "median_hours_to_detect": 1.0
+   },
+   "replay": {
+    "detection_pct": [
+     79.38325991189427,
+     0.4576434509619194
+    ],
+    "median_hours_to_detect": 3.0
+   },
+   "ramp to +30 %": {
+    "detection_pct": [
+     0.881057268722467,
+     0.7735586194582228
+    ],
+    "median_hours_to_detect": 111.5
+   },
+   "frozen meter": {
+    "detection_pct": [
+     96.74008810572687,
+     0.6236628973490206
+    ],
+    "median_hours_to_detect": 2.0
+   },
+   "all attacks": {
+    "detection_pct": [
+     35.50660792951542,
+     0.6309631408469053
+    ],
+    "median_hours_to_detect": 2.0
+   }
+  },
+  "isolation forest": {
+   "false_alarms_per_building_week": [
+    0.7357028072121704,
+    0.0017865327168563939
+   ],
+   "scaling +10 %": {
+    "detection_pct": [
+     16.123348017621147,
+     3.035663229208226
+    ],
+    "median_hours_to_detect": 8.0
+   },
+   "scaling +25 %": {
+    "detection_pct": [
+     39.82378854625551,
+     2.403017238634124
+    ],
+    "median_hours_to_detect": 1.0
+   },
+   "scaling +50 %": {
+    "detection_pct": [
+     72.2466960352423,
+     2.7349427273210654
+    ],
+    "median_hours_to_detect": 1.0
+   },
+   "pulse x3": {
+    "detection_pct": [
+     91.71806167400881,
+     1.305917253333309
+    ],
+    "median_hours_to_detect": 1.0
+   },
+   "replay": {
+    "detection_pct": [
+     10.748898678414097,
+     1.6680908729689208
+    ],
+    "median_hours_to_detect": 6.0
+   },
+   "ramp to +30 %": {
+    "detection_pct": [
+     51.629955947136565,
+     3.446461926976927
+    ],
+    "median_hours_to_detect": 81.5
+   },
+   "frozen meter": {
+    "detection_pct": [
+     0.5286343612334802,
+     0.8987938951430693
+    ],
+    "median_hours_to_detect": 9.0
+   },
+   "all attacks": {
+    "detection_pct": [
+     40.40276903713028,
+     0.8176872979119625
+    ],
+    "median_hours_to_detect": 1.0
+   }
+  },
+  "forecast residual": {
+   "false_alarms_per_building_week": [
+    0.23422792948582122,
+    0.0019869857648433602
+   ],
+   "scaling +10 %": {
+    "detection_pct": [
+     7.841409691629956,
+     2.690827855257774
+    ],
+    "median_hours_to_detect": 8.0
+   },
+   "scaling +25 %": {
+    "detection_pct": [
+     27.841409691629956,
+     1.9105488531316013
+    ],
+    "median_hours_to_detect": 1.0
+   },
+   "scaling +50 %": {
+    "detection_pct": [
+     61.67400881057269,
+     2.3526866927148506
+    ],
+    "median_hours_to_detect": 1.0
+   },
+   "pulse x3": {
+    "detection_pct": [
+     92.33480176211454,
+     1.0662769723211756
+    ],
+    "median_hours_to_detect": 1.0
+   },
+   "replay": {
+    "detection_pct": [
+     4.845814977973569,
+     1.0233218658084535
+    ],
+    "median_hours_to_detect": 1.0
+   },
+   "ramp to +30 %": {
+    "detection_pct": [
+     23.34801762114538,
+     2.7621567580716575
+    ],
+    "median_hours_to_detect": 97.0
+   },
+   "frozen meter": {
+    "detection_pct": [
+     13.744493392070485,
+     2.167345048958326
+    ],
+    "median_hours_to_detect": 7.0
+   },
+   "all attacks": {
+    "detection_pct": [
+     33.08999370673379,
+     0.6954129639994888
+    ],
+    "median_hours_to_detect": 1.0
+   }
+  },
+  "all combined": {
+   "false_alarms_per_building_week": [
+    0.8798654500884495,
+    0.0017915748197802287
+   ],
+   "scaling +10 %": {
+    "detection_pct": [
+     19.118942731277535,
+     2.3399349094160127
+    ],
+    "median_hours_to_detect": 8.0
+   },
+   "scaling +25 %": {
+    "detection_pct": [
+     45.991189427312776,
+     2.1742364655508544
+    ],
+    "median_hours_to_detect": 1.0
+   },
+   "scaling +50 %": {
+    "detection_pct": [
+     79.73568281938326,
+     2.288217254809623
+    ],
+    "median_hours_to_detect": 1.0
+   },
+   "pulse x3": {
+    "detection_pct": [
+     95.50660792951541,
+     0.7131858082417208
+    ],
+    "median_hours_to_detect": 1.0
+   },
+   "replay": {
+    "detection_pct": [
+     81.85022026431719,
+     1.6133844176639283
+    ],
+    "median_hours_to_detect": 3.0
+   },
+   "ramp to +30 %": {
+    "detection_pct": [
+     54.97797356828194,
+     2.1673450489583304
+    ],
+    "median_hours_to_detect": 78.5
+   },
+   "frozen meter": {
+    "detection_pct": [
+     97.53303964757711,
+     0.6236628973490206
+    ],
+    "median_hours_to_detect": 2.0
+   },
+   "all attacks": {
+    "detection_pct": [
+     67.81623662680931,
+     0.5651074545073979
+    ],
+    "median_hours_to_detect": 2.0
+   }
+  }
+ }
+}
