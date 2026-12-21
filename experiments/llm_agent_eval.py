@@ -1,0 +1,195 @@
+"""Evaluate the LLM agent team against the rule-based roles, with repeated runs.
+
+    python -m experiments.llm_agent_eval --check                       # is Ollama reachable, is the model pulled?
+    python -m experiments.llm_agent_eval --repeats 3                   # Mistral 7B, both labelled weeks
+    python -m experiments.llm_agent_eval --model llama3.1:8b --repeats 3
+    python -m experiments.llm_agent_eval --report-only                 # rebuild the table from saved runs
+
+Each run is ``experiments.agent_team_experiment.run`` on a labelled simulated
+week (ground truth from the attack schedule, never shown to the agents). The
+rule-based roles are deterministic and run once per week; the LLM runs are
+repeated because a sampled model gives different answers on each run.
+
+Every finished run is saved at once under ``--out/runs`` and skipped when the
+command is started again, so a long evaluation can be interrupted and resumed.
+
+Reported per configuration (mean +- sample std over repeats and weeks):
+
+* Detector decisions vs ground truth per incident: precision, recall, attacks
+  confirmed at least once;
+* how often the model really answered (vs a rule-based fallback after an
+  invalid or missing answer) and how often a guardrail overrode it;
+* Planner proposals rejected by the safety validator, actions executed;
+* mean time per incident.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import statistics
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_OUT = BASE_DIR / "docs" / "results" / "agent_team" / "llm_eval"
+WEEKS_DEFAULT = ["test", "test2"]
+
+
+def _slug(model: str) -> str:
+    return model.replace(":", "-").replace("/", "-")
+
+
+def check(model: str) -> tuple[bool, str]:
+    from config import SLMSettings, get_config
+    from agent.slm import OllamaSLM
+
+    agent = get_config().AGENT
+    slm = OllamaSLM(SLMSettings(provider="ollama", base_url=agent.ollama_url, model=model,
+                                timeout_s=agent.ollama_timeout_s))
+    ok, why = slm.available()
+    return ok, f"{agent.ollama_url} model {model}: {why}"
+
+
+def run_one(week: str, days: float, provider: str, model: str, warmup_hours: float) -> dict[str, Any]:
+    if provider == "ollama":
+        os.environ["AGENT_OLLAMA_MODEL"] = model
+    from experiments.agent_team_experiment import run
+
+    return run(week, days, provider, warmup_hours)
+
+
+def metrics(result: dict[str, Any]) -> dict[str, float | None]:
+    """The numbers compared between configurations, from one run's summary."""
+    agents = result["agents"]
+    gt = result["detector_vs_ground_truth"]
+    msgs = sum(a["messages"] for a in agents.values())
+    answers = sum(a["model_answers"] for a in agents.values())
+    fallbacks = sum(a["fallbacks"] for a in agents.values())
+    guardrails = sum(a["guardrails"] for a in agents.values())
+    verdicts = result["actions"]["safety_verdicts"]
+    proposed = sum(verdicts.values())
+    rejected = proposed - verdicts.get("approved", 0)
+    status = result["actions"]["final_status"]
+    llm = result["setup"]["provider"] == "ollama"
+    return {
+        "incidents": result["setup"]["incidents"],
+        "precision": gt["precision"],
+        "recall": gt["recall"],
+        "attacks_confirmed": gt["attacks_confirmed"],
+        "attacks_scheduled": result["setup"]["attacks_scheduled"],
+        "model_answer_rate": round(answers / (answers + fallbacks), 3) if llm and answers + fallbacks else None,
+        "fallbacks": fallbacks if llm else None,
+        "guardrail_overrides": guardrails,
+        "guardrail_rate": round(guardrails / msgs, 3) if msgs else None,
+        "proposals": proposed,
+        "validator_rejected": rejected,
+        "rejected_rate": round(rejected / proposed, 3) if proposed else None,
+        "executed": status.get("executed", 0),
+        "mean_incident_s": result["team"]["mean_incident_s"],
+    }
+
+
+def _mean_std(values: list[float]) -> str:
+    values = [v for v in values if v is not None]
+    if not values:
+        return "--"
+    mean = statistics.fmean(values)
+    if len(values) == 1:
+        return f"{mean:.3g}"
+    return f"{mean:.3g} ± {statistics.stdev(values):.2g}"
+
+
+def render(runs: list[dict[str, Any]]) -> str:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for r in runs:
+        groups.setdefault(r["config"], []).append(r)
+    cols = [("Runs", None), ("Precision", "precision"), ("Recall", "recall"),
+            ("Attacks confirmed", "attacks_confirmed"), ("Model answered", "model_answer_rate"),
+            ("Guardrail overrides", "guardrail_overrides"), ("Proposals rejected", "rejected_rate"),
+            ("Actions executed", "executed"), ("s / incident", "mean_incident_s")]
+    lines = ["# LLM agent team vs rule-based roles", "",
+             f"Generated by `python -m experiments.llm_agent_eval` on "
+             f"{datetime.now(timezone.utc):%Y-%m-%d}. Labelled simulated weeks; mean ± sample std over all "
+             "runs of a configuration (repeats × weeks). 'Model answered' is the share of agent turns answered "
+             "by the model rather than by the rule-based fallback; 'Proposals rejected' is the share of Planner "
+             "proposals the safety validator rejected.", "",
+             "| Configuration | " + " | ".join(c for c, _ in cols) + " |",
+             "|---|" + "---:|" * len(cols)]
+    for name, rs in sorted(groups.items()):
+        cells = [str(len(rs))] + [_mean_std([r["metrics"][k] for r in rs]) for _, k in cols[1:]]
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    lines += ["", "## Runs", "", "| Configuration | Week | Repeat | Incidents | Precision | Recall | Confirmed | "
+              "Model answered | Rejected |", "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
+    for r in sorted(runs, key=lambda r: (r["config"], r["week"], r["repeat"])):
+        m = r["metrics"]
+        lines.append(f"| {r['config']} | {r['week']} | {r['repeat']} | {m['incidents']} | {m['precision']} | "
+                     f"{m['recall']} | {m['attacks_confirmed']}/{m['attacks_scheduled']} | "
+                     f"{m['model_answer_rate'] if m['model_answer_rate'] is not None else '--'} | "
+                     f"{m['rejected_rate']} |")
+    return "\n".join(lines) + "\n"
+
+
+def load_runs(out: Path) -> list[dict[str, Any]]:
+    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted((out / "runs").glob("*.json"))]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m experiments.llm_agent_eval", description=__doc__.splitlines()[0])
+    parser.add_argument("--model", default=os.environ.get("AGENT_OLLAMA_MODEL", "mistral:7b"))
+    parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--weeks", nargs="+", default=WEEKS_DEFAULT)
+    parser.add_argument("--days", type=float, default=6.0)
+    parser.add_argument("--warmup-hours", type=float, default=26.0)
+    parser.add_argument("--no-baseline", action="store_true", help="skip the rule-based runs")
+    parser.add_argument("--check", action="store_true", help="only check that Ollama and the model are available")
+    parser.add_argument("--report-only", action="store_true")
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    args = parser.parse_args(argv)
+
+    if args.check or not args.report_only:
+        ok, why = check(args.model)
+        print(("OK: " if ok else "NOT AVAILABLE: ") + why)
+        if args.check or not ok:
+            if not ok:
+                print("Start Ollama and run `ollama pull " + args.model + "` first.", file=sys.stderr)
+            return 0 if ok else 1
+
+    runs_dir = args.out / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    if not args.report_only:
+        from config import get_config
+        from utils.logging_config import configure_logging
+
+        configure_logging(get_config().LOGGING, "llm_agent_eval", stream=sys.stderr)
+        plan = [] if args.no_baseline else [("rule-based", "offline", w, 1) for w in args.weeks]
+        plan += [(args.model, "ollama", w, i) for i in range(1, args.repeats + 1) for w in args.weeks]
+        for config_name, provider, week, repeat in plan:
+            path = runs_dir / f"{_slug(config_name)}_{week}_r{repeat}.json"
+            if path.exists():
+                print(f"skip {path.name} (done)")
+                continue
+            print(f"run {config_name} week={week} repeat={repeat} ...", flush=True)
+            started = datetime.now(timezone.utc)
+            result = run_one(week, args.days, provider, args.model, args.warmup_hours)
+            record = {"config": config_name, "provider": provider, "week": week, "repeat": repeat,
+                      "days": args.days, "started": started.isoformat(timespec="seconds"),
+                      "metrics": metrics(result), "result": result}
+            path.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
+            print(f"  -> {json.dumps(record['metrics'])}", flush=True)
+
+    runs = load_runs(args.out)
+    if not runs:
+        print("No runs saved yet.", file=sys.stderr)
+        return 1
+    report = render(runs)
+    (args.out / "llm_eval.md").write_text(report, encoding="utf-8")
+    print(report)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

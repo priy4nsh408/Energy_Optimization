@@ -56,11 +56,11 @@ We address four research questions: \textbf{RQ1} How accurately, and how robustl
 %======================================================================
 \section{Related Work}
 %======================================================================
-\textbf{Building energy forecasting.} Candanedo \emph{et al.}~\cite{candanedo2017} introduced the UCI Appliances Energy dataset used in this work and reported gradient boosting as the strongest model on their split. The Building Data Genome~2 (BDG2)~\cite{miller2020bdg2} provides hourly meter data from 1\,636 non-residential buildings for 2016--2017 and underlies the ASHRAE Great Energy Predictor~III competition. The winning solutions of that competition were large gradient-boosting ensembles~\cite{miller2020gepiii}; our aim is not to beat them but to obtain a robust, retrainable forecaster for a live system. Reviews of short-term forecasting~\cite{aireview2023} report gradient-boosted trees and recurrent networks as common choices; we use tree ensembles (random forest~\cite{breiman2001rf}, XGBoost~\cite{chen2016xgboost}) and linear regression, and, importantly, compare them with persistence and seasonal-naive baselines.
+\textbf{Building energy forecasting.} Candanedo \emph{et al.}~\cite{candanedo2017} introduced the UCI Appliances Energy dataset used in this work and reported gradient boosting as the strongest model on their split. The Building Data Genome~2 (BDG2)~\cite{miller2020bdg2} provides hourly meter data from 1\,636 non-residential buildings for 2016--2017 and underlies the ASHRAE Great Energy Predictor~III competition. The winning solutions of that competition were large gradient-boosting ensembles~\cite{miller2020gepiii}; our aim is not to beat them but to obtain a robust, retrainable forecaster for a live system. Reviews of data-driven building energy prediction~\cite{aireview2023} report gradient-boosted trees and recurrent networks as common choices; we use tree ensembles (random forest~\cite{breiman2001rf}, XGBoost~\cite{chen2016xgboost}) and linear regression, and, importantly, compare them with persistence and seasonal-naive baselines.
 
 \textbf{Optimal HVAC control.} Model predictive control (MPC) and reinforcement learning (RL) dominate the control literature; with an equivalent problem formulation, MPC has been reported to outperform RL~\cite{frontiers2022}. We therefore use a transparent per-zone constrained optimisation solved by sequential least-squares programming (SLSQP)~\cite{kraft1988slsqp,virtanen2020scipy} rather than RL.
 
-\textbf{Attacks on building automation.} Cash \emph{et al.}~\cite{cash2022fdi} show that small false temperature inputs to a KNX system can cause large energy costs while being hard to detect from temperature alone. Haque \emph{et al.}~\cite{haque2021ensemble} detect intrusions in HVAC data with an autoencoder/one-class SVM ensemble. False data injection was first formalised for power-grid state estimation~\cite{liu2011fdi}. Most such studies evaluate on static datasets and end at detection; we evaluate detection on a live stream and measure the response and recovery. We use Isolation Forest~\cite{liu2008iforest}, physics-based consistency rules, Kolmogorov--Smirnov/PSI window tests for distributional drift, and Page's CUSUM~\cite{page1954cusum} for slow manipulation. Concept drift and model adaptation are surveyed in~\cite{gama2014drift}; we use a simple error-ratio trigger with a champion--challenger check before a retrained model is deployed.
+\textbf{Attacks on building automation.} Cash \emph{et al.}~\cite{cash2022fdi} show that small false temperature inputs to a KNX system can cause large energy costs while being hard to detect from temperature alone. Haque \emph{et al.}~\cite{haque2021ensemble} detect stealthy data injection in smart-building HVAC data with an autoencoder/one-class SVM ensemble. False data injection was first formalised for power-grid state estimation~\cite{liu2011fdi}. Most such studies evaluate on static datasets and end at detection; we evaluate detection on a live stream and measure the response and recovery. We use Isolation Forest~\cite{liu2008iforest}, physics-based consistency rules, Kolmogorov--Smirnov/PSI window tests for distributional drift, and Page's CUSUM~\cite{page1954cusum} for slow manipulation. Concept drift and model adaptation are surveyed in~\cite{gama2014drift}; we use a simple error-ratio trigger with a champion--challenger check before a retrained model is deployed.
 
 \textbf{LLM agents and guardrails.} Sawada \emph{et al.}~\cite{sawada2025oitl} investigate agentic AI for HVAC control in a real office, and He and Jazizadeh~\cite{he2025llmbems} propose context-aware LLM agents for building energy management. In robotics, RoboGuard~\cite{roboguard2025} filters LLM-proposed actions against grounded safety rules before execution. Our safety validator transfers this principle to buildings, and the ReAct-style tool use~\cite{yao2023react} of our agents is orchestrated by LangGraph.
 
@@ -452,19 +452,19 @@ L.~M. Candanedo, V.~Feldheim, and D.~Deramaix, ``Data driven prediction models o
 C.~Miller \emph{et al.}, ``The Building Data Genome Project 2, energy meter data from the ASHRAE Great Energy Predictor III competition,'' \emph{Scientific Data}, vol.~7, art.~368, 2020, doi: 10.1038/s41597-020-00712-x.
 
 \bibitem{frontiers2022}
-``Comparison of optimal control techniques for building energy management,'' \emph{Frontiers in Built Environment}, 2022, doi: 10.3389/fbuil.2022.849754.
+J.~Arroyo, F.~Spiessens, and L.~Helsen, ``Comparison of optimal control techniques for building energy management,'' \emph{Frontiers in Built Environment}, vol.~8, art.~849754, 2022, doi: 10.3389/fbuil.2022.849754.
 
 \bibitem{cash2022fdi}
-M.~Cash \emph{et al.}, ``On false data injection attack against building automation systems,'' arXiv:2208.02733, 2022.
+M.~Cash, C.~Morales-Gonzalez, S.~Wang, X.~Jin, A.~Parlato, J.~Zhu, Q.~Z. Sun, and X.~Fu, ``On false data injection attack against building automation systems,'' in \emph{Proc. Int. Conf. Computing, Networking and Communications (ICNC)}, 2023, doi: 10.1109/ICNC57223.2023.10074353.
 
 \bibitem{sawada2025oitl}
-Sawada \emph{et al.}, ``Office-in-the-Loop: An investigation into agentic AI for advanced building HVAC control systems,'' Cambridge University Press.
+T.~Sawada, M.~Mizuno \emph{et al.}, ``Office-in-the-Loop: An investigation into agentic AI for advanced building HVAC control systems,'' \emph{Data-Centric Engineering}, Cambridge University Press, 2025.
 
 \bibitem{he2025llmbems}
-T.~He and F.~Jazizadeh, ``Context-aware LLM-based AI agents for human-centered energy management systems in smart buildings,'' arXiv:2512.25055.
+T.~He and F.~Jazizadeh, ``Context-aware LLM-based AI agents for human-centered energy management systems in smart buildings,'' arXiv:2512.25055, 2025.
 
 \bibitem{roboguard2025}
-``RoboGuard: Safety guardrails for LLM-enabled robots,'' arXiv:2503.07885, 2025.
+Z.~Ravichandran, A.~Robey, V.~Kumar, G.~J. Pappas, and H.~Hassani, ``Safety guardrails for LLM-enabled robots,'' \emph{IEEE Robotics and Automation Letters}, 2026, arXiv:2503.07885.
 
 \bibitem{jiang2023mistral}
 A.~Q. Jiang \emph{et al.}, ``Mistral 7B,'' arXiv:2310.06825, 2023.
@@ -473,7 +473,7 @@ A.~Q. Jiang \emph{et al.}, ``Mistral 7B,'' arXiv:2310.06825, 2023.
 ASHRAE, \emph{Guideline 14-2014: Measurement of Energy, Demand, and Water Savings}. Atlanta, GA, USA: ASHRAE, 2014.
 
 \bibitem{aireview2023}
-``Short-term energy forecasting: a review,'' \emph{Artificial Intelligence Review}, 2023, doi: 10.1007/s10462-023-10660-8.
+K.~Amasyali and N.~M. El-Gohary, ``A review of data-driven building energy consumption prediction studies,'' \emph{Renewable and Sustainable Energy Reviews}, vol.~81, pp.~1192--1205, 2018.
 
 \bibitem{breiman2001rf}
 L.~Breiman, ``Random forests,'' \emph{Machine Learning}, vol.~45, no.~1, pp.~5--32, 2001.
@@ -488,7 +488,7 @@ D.~Kraft, ``A software package for sequential quadratic programming,'' DFVLR, Te
 P.~Virtanen \emph{et al.}, ``SciPy 1.0: Fundamental algorithms for scientific computing in Python,'' \emph{Nature Methods}, vol.~17, pp.~261--272, 2020.
 
 \bibitem{haque2021ensemble}
-Haque \emph{et al.}, ``Ensemble-based intrusion detection for smart-building HVAC systems,'' in \emph{Proc. IEEE COMPSAC}, 2021.
+N.~I. Haque, M.~A. Rahman, and H.~Shahriar, ``Ensemble-based efficient anomaly detection for smart building control systems,'' in \emph{Proc. IEEE 45th Annu. Computers, Software, and Applications Conf. (COMPSAC)}, 2021, pp.~504--513, doi: 10.1109/COMPSAC51774.2021.00075.
 
 \bibitem{liu2008iforest}
 F.~T. Liu, K.~M. Ting, and Z.-H. Zhou, ``Isolation forest,'' in \emph{Proc. 8th IEEE Int. Conf. Data Mining (ICDM)}, 2008, pp.~413--422.
@@ -503,7 +503,7 @@ S.~Yao \emph{et al.}, ``ReAct: Synergizing reasoning and acting in language mode
 J.~Kreps, N.~Narkhede, and J.~Rao, ``Kafka: A distributed messaging system for log processing,'' in \emph{Proc. NetDB Workshop}, 2011.
 
 \bibitem{sensors2025kafka}
-``End-to-end architecture for real-time IoT analytics and predictive maintenance,'' \emph{Sensors}, vol.~25, no.~9, art.~2945, 2025, doi: 10.3390/s25092945.
+O.~Khattach, O.~Moussaoui, and M.~Hassine, ``End-to-end architecture for real-time IoT analytics and predictive maintenance using stream processing and ML pipelines,'' \emph{Sensors}, vol.~25, no.~9, art.~2945, 2025, doi: 10.3390/s25092945.
 
 \bibitem{miller2020gepiii}
 C.~Miller \emph{et al.}, ``The ASHRAE Great Energy Predictor III competition: Overview and results,'' \emph{Science and Technology for the Built Environment}, vol.~26, no.~10, pp.~1427--1447, 2020.
