@@ -185,6 +185,14 @@ def render(r: dict[str, Any]) -> str:
         tag = f"{alpha:.1f}" + (" (tuned)" if g["tuned"].iloc[0] and name != "oracle" else "")
         lines.append(f"| {name} | {tag} | {g['peak_reduction_pct'].median():.1f} | {g['peak_reduction_pct'].mean():.1f} | "
                      f"{g['share_of_oracle_pct'].median():.0f} | {100 * (g['peak_reduction_pct'] > 5).mean():.0f} % |")
+    from scipy.stats import wilcoxon
+
+    tuned = df[df["tuned"]].pivot(index="building", columns="forecast", values="peak_reduction_pct")
+    lines += ["", "Paired comparison per building (tuned alpha, Wilcoxon signed-rank test):", "",
+              "| Adaptive forecaster vs | Median difference (pp) | Adaptive better in | p-value |", "|---|---|---|---|"]
+    for other in ("seasonal naive (1 week)", "naive (1 day)"):
+        d = (tuned["adaptive forecaster"] - tuned[other]).dropna()
+        lines.append(f"| {other} | {d.median():+.2f} | {100 * (d > 0).mean():.0f} % | {wilcoxon(d).pvalue:.2g} |")
     return "\n".join(lines) + "\n"
 
 

@@ -85,42 +85,52 @@ class Replay:
             self.cache[cut] = (model, seconds)
         return self.cache[cut][0]
 
+    def _predict_from(self, model: AdaptiveForecaster, cut: pd.Timestamp, pred: np.ndarray,
+                      pred_plain: np.ndarray) -> None:
+        """Predictions of every test row made at or after ``cut`` come from ``model``."""
+        rows = self.test & (self.ts >= cut.to_datetime64())
+        X, g = self.frame.X[rows], self.groups[rows]
+        pred[rows] = np.clip(model.predict(X, g), 0, None)
+        pred_plain[rows] = np.clip(model.predict(X, g, use_fallback=False), 0, None)
+
     def run(self, policy: str, scales: dict[str, float]) -> dict[str, Any]:
+        """Replay 2017. A prediction made at time t uses the model in service at t, so each
+        model predicts all rows from its cut date onward (later models overwrite later rows)."""
         days = pd.date_range(TEST_START, TEST_END, freq="D", inclusive="left")
         pred = np.full(len(self.y), np.nan)
         pred_plain = np.full(len(self.y), np.nan)
-        cut = TEST_START
-        model = self.model_at(cut)
-        cuts, triggers = [cut], []
-        monitor = DriftMonitor(model.validation_cv_["pooled"], window=DRIFT["window_days"],
-                               ratio=DRIFT["ratio"], min_samples=1000, cooldown=DRIFT["cooldown_days"])
-        scale = pd.Series(self.groups).map(scales).to_numpy(dtype=float)
-        for day in days:
-            new_cut = None
-            if policy == "monthly" and day.day == 1 and day != TEST_START:
-                new_cut = day
-            elif policy == "quarterly" and day.day == 1 and day.month in (4, 7, 10):
-                new_cut = day
-            elif policy == "drift-triggered" and day != TEST_START:
-                known = self.test & (self.tt >= (day - pd.Timedelta(days=1)).to_datetime64()) \
-                    & (self.tt < day.to_datetime64())
+        model = self.model_at(TEST_START)
+        self._predict_from(model, TEST_START, pred, pred_plain)
+        cuts, triggers = [TEST_START], []
+        if policy in ("monthly", "quarterly"):
+            months = range(2, 13) if policy == "monthly" else (4, 7, 10)
+            for month in months:
+                cut = pd.Timestamp(2017, month, 1)
+                self._predict_from(self.model_at(cut), cut, pred, pred_plain)
+                cuts.append(cut)
+        elif policy == "drift-triggered":
+            monitor = DriftMonitor(model.validation_cv_["pooled"], window=DRIFT["window_days"],
+                                   ratio=DRIFT["ratio"], min_samples=1000, cooldown=DRIFT["cooldown_days"])
+            scale = pd.Series(self.groups).map(scales).to_numpy(dtype=float)
+            # rows whose actual value becomes known on each day (target time on the previous day)
+            test_idx = np.flatnonzero(self.test)
+            known_day = ((self.tt[test_idx] - TEST_START.to_datetime64()) // np.timedelta64(1, "D")).astype(int) + 1
+            order = np.argsort(known_day, kind="stable")
+            bounds = np.searchsorted(known_day[order], np.arange(len(days) + 1))
+            for d, day in enumerate(days):
+                if d == 0:
+                    continue
+                known = test_idx[order[bounds[d]:bounds[d + 1]]]
                 monitor.add(self.y[known] / scale[known], pred[known] / scale[known])
                 status = monitor.status()
                 if status.triggered:
-                    new_cut = day
                     triggers.append({"date": str(day.date()), "recent_cv": round(status.recent_cv, 2),
                                      "reference_cv": round(status.reference_cv, 2),
                                      "ratio": round(status.ratio, 2)})
-            if new_cut is not None:
-                model = self.model_at(new_cut)
-                cuts.append(new_cut)
-                if policy == "drift-triggered":
+                    model = self.model_at(day)
+                    self._predict_from(model, day, pred, pred_plain)
+                    cuts.append(day)
                     monitor.reset(model.validation_cv_["pooled"])
-            rows = self.test & (self.ts >= day.to_datetime64()) & (self.ts < (day + pd.Timedelta(days=1)).to_datetime64())
-            if rows.any():
-                X = self.frame.X[rows]
-                pred[rows] = np.clip(model.predict(X, self.groups[rows]), 0, None)
-                pred_plain[rows] = np.clip(model.predict(X, self.groups[rows], use_fallback=False), 0, None)
         return {"pred": pred, "pred_plain": pred_plain, "cuts": [str(c.date()) for c in cuts],
                 "triggers": triggers, "fit_seconds": sum(self.cache[c][1] for c in set(cuts))}
 
